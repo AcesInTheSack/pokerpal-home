@@ -1,0 +1,38 @@
+name: TestFlight feedback
+
+# Run from the Actions tab. Downloads TestFlight tester feedback (comments and screenshots,
+# without tester emails) and saves it to the `feedback` branch of this private repo.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  feedback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      BUNDLE_ID: com.acesinthesack.pokerpalhomegame
+      KEY_PATH: /tmp/asc_key.p8
+      OUT_DIR: /tmp/feedback
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download feedback
+        run: |
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"
+          pip install --quiet pyjwt cryptography
+          python3 scripts/feedback.py
+          rm -f "$KEY_PATH"
+      - name: Publish to the feedback branch
+        run: |
+          cd "$OUT_DIR"
+          git init -q -b feedback
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "TestFlight feedback $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" feedback
