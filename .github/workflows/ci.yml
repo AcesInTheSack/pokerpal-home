@@ -1,0 +1,158 @@
+name: CI
+
+# Every push and pull request: engine + server tests, type checks, and an iOS build on Xcode 27.
+# Pushes to main also publish App Store screenshots (6.9-inch iPhone, 13-inch iPad) to the
+# `screenshots` branch. Adapted from the Trivia Night repo's CI for this Expo / React Native app.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Engine and server tests
+        run: npm test
+      - name: Type checks
+        run: npm run typecheck
+
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      BUNDLE_ID: com.acesinthesack.pokerpalhomegame
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Tools
+        run: |
+          xcodebuild -version
+          node --version
+          pod --version || sudo gem install cocoapods
+
+      - run: npm ci
+
+      - name: Generate the Xcode project (Expo prebuild)
+        working-directory: apps/mobile
+        env:
+          EXPO_PUBLIC_DEMO: "1"   # sample tables for screenshots; TestFlight builds leave this off
+        run: |
+          npx expo prebuild --platform ios --clean
+          WS=$(ls -d ios/*.xcworkspace | head -1)
+          SCHEME=$(basename "$WS" .xcworkspace)
+          echo "WORKSPACE=apps/mobile/$WS" >> "$GITHUB_ENV"
+          echo "SCHEME=$SCHEME" >> "$GITHUB_ENV"
+          echo "Workspace $WS, scheme $SCHEME"
+
+      - name: Pick simulators
+        id: sims
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, subprocess
+          d = json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"]))["devices"]
+          ios = sorted([k for k in d if "iOS" in k], key=lambda k: [int(x) for x in k.split("iOS-")[-1].split("-")])
+          devs = d[ios[-1]]
+          def pick(prefs, base):
+              for pref in prefs:
+                  for x in devs:
+                      if x["name"].startswith(pref): return x
+              return next(x for x in devs if x["name"].startswith(base))
+          # App Store screenshot sizes: 6.9" iPhone (Pro Max) and 13" iPad Pro
+          iphone = pick(["iPhone 18 Pro Max", "iPhone 17 Pro Max", "iPhone 16 Pro Max", "iPhone 18 Pro", "iPhone 17 Pro"], "iPhone")
+          ipad = pick(["iPad Pro 13", "iPad Pro (13", "iPad Air 13", "iPad Pro"], "iPad")
+          print(f"iphone={iphone['udid']}")
+          print(f"ipad={ipad['udid']}")
+          EOF
+          cat "$GITHUB_OUTPUT"
+
+      - name: Build for the simulator (Release, JavaScript bundled in)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination "id=${{ steps.sims.outputs.iphone }}" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO | tee xcodebuild.log | grep -E "error:|BUILD|\*\*" || true
+          grep -q "BUILD SUCCEEDED" xcodebuild.log
+
+      - name: Screenshots (iPhone + iPad)
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          # perl-based timeout, since macOS has no `timeout` command
+          t() { local s=$1; shift; perl -e 'alarm shift; exec @ARGV' "$s" "$@"; }
+          APP=$(find build/Build/Products -maxdepth 2 -name "*.app" -path "*iphonesimulator*" | head -1)
+          echo "App: $APP"
+          mkdir -p screenshots
+          for kind in iphone ipad; do
+            if [ "$kind" = ipad ]; then UDID=${{ steps.sims.outputs.ipad }}; else UDID=${{ steps.sims.outputs.iphone }}; fi
+            echo "== $kind $UDID"
+            t 30 xcrun simctl shutdown all || true
+            t 120 xcrun simctl boot "$UDID" || true
+            t 600 xcrun simctl bootstatus "$UDID" -b || echo "bootstatus timed out"
+            sleep 45   # let the big simulators finish settling after first boot
+            t 30 xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+            t 120 xcrun simctl install "$UDID" "$APP" || { echo "install failed"; continue; }
+            # 1. Sign-in screen (first launch, signed out)
+            t 150 xcrun simctl launch "$UDID" "$BUNDLE_ID" || true
+            sleep 12
+            t 30 xcrun simctl io "$UDID" screenshot "screenshots/${kind}-1-signin.png" || true
+            # 2-5. Sample tables through the demo deep link
+            n=2
+            for screen in table showdown pineapple lobby; do
+              t 30 xcrun simctl openurl "$UDID" "pokerpal://demo/$screen" || echo "openurl failed: $screen"
+              sleep 10
+              t 30 xcrun simctl io "$UDID" screenshot "screenshots/${kind}-${n}-${screen}.png" || echo "screenshot failed: $screen"
+              n=$((n+1))
+            done
+          done
+          ls -la screenshots
+
+      - name: Publish screenshots to the screenshots branch
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        continue-on-error: true
+        run: |
+          [ -n "$(ls screenshots 2>/dev/null)" ] || exit 0
+          cd screenshots
+          git init -q -b screenshots
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Screenshots for ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screenshots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log

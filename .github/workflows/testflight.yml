@@ -1,0 +1,167 @@
+name: TestFlight
+
+# Run from the Actions tab (Run workflow, pick the release branch, e.g. v1.0) once the secrets are
+# set (see README). Signing works like Trivia Night: each run creates a fresh Apple Distribution
+# certificate and App Store profile through the App Store Connect API key, and revokes older
+# certificates so the account stays under Apple's limit. That is why Apple emails a
+# "certificate revoked" notice after each upload; live apps are not affected.
+on:
+  workflow_dispatch:
+
+jobs:
+  upload:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || '6UPLCAZJ8G' }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      BUNDLE_ID: com.acesinthesack.pokerpalhomegame
+      APP_NAME: Pokerpal Home Game
+      CERT_NAME: Pokerpal Home CI
+      OUT_DIR: ${{ github.workspace }}/../signing
+      # Baked into the app at build time. Set these under Settings > Secrets and variables > Actions > Variables.
+      EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
+      LINK_HOST: ${{ vars.LINK_HOST }}
+      EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID }}
+      IOS_BUNDLE_ID: com.acesinthesack.pokerpalhomegame
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - name: Check secrets and settings
+        run: |
+          missing=0
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_BASE64; do
+            if [ -z "${!v}" ]; then echo "::error::Missing repository secret $v (see README)"; missing=1; fi
+          done
+          if [ -z "$EXPO_PUBLIC_API_URL" ]; then echo "::error::Missing repository variable EXPO_PUBLIC_API_URL (the game server's https address)"; missing=1; fi
+          if [ -z "$LINK_HOST" ]; then echo "::warning::LINK_HOST variable not set; invite links will use play.pokerpal.app"; fi
+          exit $missing
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Tools
+        run: |
+          xcodebuild -version
+          pod --version || sudo gem install cocoapods
+
+      - run: npm ci
+
+      - name: Generate the Xcode project (Expo prebuild)
+        working-directory: apps/mobile
+        run: |
+          npx expo prebuild --platform ios --clean
+          WS=$(ls -d ios/*.xcworkspace | head -1)
+          SCHEME=$(basename "$WS" .xcworkspace)
+          echo "WORKSPACE=apps/mobile/$WS" >> "$GITHUB_ENV"
+          echo "PROJECT=apps/mobile/ios/$SCHEME.xcodeproj" >> "$GITHUB_ENV"
+          echo "SCHEME=$SCHEME" >> "$GITHUB_ENV"
+
+      - name: Write API key
+        run: |
+          # Xcode expects the file to be named AuthKey_<KEY_ID>.p8.
+          # Accepts the raw .p8 text, a base64-encoded .p8 file, or just the key body.
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          KEY_PATH="$KEY_PATH" python3 - <<'PY'
+          import base64, os, re, sys, textwrap
+          raw = os.environ["ASC_KEY_P8_BASE64"]
+          m = re.search(r"-----BEGIN PRIVATE KEY-----(.*?)-----END PRIVATE KEY-----", raw, re.S)
+          if not m:
+              try:
+                  decoded = base64.b64decode(re.sub(r"\s", "", raw)).decode("utf-8", "ignore")
+                  m = re.search(r"-----BEGIN PRIVATE KEY-----(.*?)-----END PRIVATE KEY-----", decoded, re.S)
+              except Exception:
+                  m = None
+          body = re.sub(r"[^A-Za-z0-9+/=]", "", m.group(1) if m else raw)
+          if len(body) < 100:
+              print("::error::ASC_KEY_P8_BASE64 doesn't look like an App Store Connect .p8 key.")
+              sys.exit(1)
+          pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(textwrap.wrap(body, 64)) + "\n-----END PRIVATE KEY-----\n"
+          open(os.environ["KEY_PATH"], "w").write(pem)
+          print("Key file written.")
+          PY
+          openssl pkey -in "$KEY_PATH" -noout && echo "Key parses OK"
+          echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Create signing certificate and profile
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
+          "$RUNNER_TEMP/venv/bin/python" scripts/ci_signing.py setup
+
+      - name: Sign the app target only
+        run: |
+          # Manual signing on the app target alone; the CocoaPods targets stay unsigned.
+          ruby -rxcodeproj -e '
+            project = Xcodeproj::Project.open(ENV["PROJECT"])
+            target = project.targets.find { |t| t.name == ENV["SCHEME"] } or abort("no app target #{ENV["SCHEME"]}")
+            target.build_configurations.each do |c|
+              next unless c.name == "Release"
+              s = c.build_settings
+              s["DEVELOPMENT_TEAM"] = ENV["APPLE_TEAM_ID"]
+              s["CODE_SIGN_STYLE"] = "Manual"
+              s["CODE_SIGN_IDENTITY"] = "Apple Distribution"
+              s["CODE_SIGN_IDENTITY[sdk=iphoneos*]"] = "Apple Distribution"
+              s["PROVISIONING_PROFILE_SPECIFIER"] = ENV["PROFILE_NAME"]
+            end
+            project.save
+            puts "Signing set on #{target.name}"
+          '
+
+      - name: Archive
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/PokerpalHomeGame.xcarchive" | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|warning: .*sign|ARCHIVE|\*\*" || true
+          grep -q "ARCHIVE SUCCEEDED" "$RUNNER_TEMP/archive.log" || { tail -80 "$RUNNER_TEMP/archive.log"; exit 1; }
+
+      - name: Upload to App Store Connect
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${BUNDLE_ID}</key><string>${PROFILE_NAME}</string>
+            </dict>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/PokerpalHomeGame.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "Uploaded build ${{ github.run_number }}. It shows up in TestFlight after Apple finishes processing (usually 5 to 30 minutes)."
+
+      - name: Upload archive log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: archive-log
+          path: ${{ runner.temp }}/archive.log
+
+      - name: Clean up signing files
+        if: always()
+        run: |
+          [ -d "$RUNNER_TEMP/venv" ] || exit 0
+          "$RUNNER_TEMP/venv/bin/python" scripts/ci_signing.py cleanup || true

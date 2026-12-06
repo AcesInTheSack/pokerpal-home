@@ -81,13 +81,45 @@ not Expo Go.
    for the database; roughly $3 to $6 a month). Any host that runs a Docker container with a disk and
    WebSockets works (`apps/server/Dockerfile`). Set `PUBLIC_URL` and point `LINK_HOST` (app) at the
    same domain so invite links open the app.
-5. **Build and TestFlight**
-   ```bash
-   npm install -g eas-cli && eas login
-   cd apps/mobile && eas init            # writes the EAS project ID
-   eas build -p ios --profile production
-   eas submit -p ios --latest            # uploads to App Store Connect; then add testers in TestFlight
-   ```
+5. **Build and TestFlight**: GitHub Actions does it (next section). EAS (`eas build`, `eas submit`)
+   also works if you ever want it, but isn't needed.
+
+## Releases and deployment (GitHub)
+
+Same setup as Trivia Night: github.com/AcesInTheSack/pokerpal-home.
+
+- **Branches:** each release gets its own branch (`v1.0`, then `v1.1`, `v2`, ...). It's merged into
+  `main` after it's tested.
+- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: engine and server tests,
+  type checks, and an iOS build on GitHub's `xcode-27` runner (Xcode 27, iOS 27 SDK, which App Store
+  uploads require from April 2027). Expo generates the Xcode project in CI (`expo prebuild`), so no
+  `ios/` folder is committed.
+- **Screenshots:** CI captures App Store screenshots on a 6.9-inch iPhone and a 13-inch iPad (sign-in,
+  a hand in progress, a showdown, a Pineapple discard, the lobby). They are attached to every run, and
+  pushes to `main` publish them to the `screenshots` branch. The sample tables come from
+  `pokerpal://demo/<screen>`, which only exists in builds made with `EXPO_PUBLIC_DEMO=1` (CI's
+  screenshot build). TestFlight builds don't include it.
+- **TestFlight** (`.github/workflows/testflight.yml`): Actions > TestFlight > Run workflow, pick the
+  release branch. It registers the App ID `com.acesinthesack.pokerpalhomegame` if needed (with Sign in
+  with Apple and Associated Domains), creates a fresh distribution certificate and profile through the
+  App Store Connect API key, signs, and uploads. Build numbers are the workflow run number.
+  Known quirk, same as Trivia Night: each run revokes the previous CI certificate, so Apple emails a
+  "certificate revoked" notice after every upload. Live apps are not affected.
+
+**Repository secrets** (Settings > Secrets and variables > Actions), the same kind as Trivia Night:
+`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64` (the App Store Connect API key, Admin or App
+Manager role), and optionally `APPLE_TEAM_ID` (defaults to 6UPLCAZJ8G).
+
+**Repository variables** (same page, Variables tab), baked into the app at build time:
+`EXPO_PUBLIC_API_URL` (the game server's https address, required), `LINK_HOST` (the domain for invite
+links), `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` (optional; without it only Sign in with Apple shows).
+
+Before the first upload, create the app record in App Store Connect (My Apps > + > New App) with
+bundle ID `com.acesinthesack.pokerpalhomegame`. If the bundle ID isn't in the list yet, run the
+TestFlight workflow once; it registers the ID, and the upload step will tell you the record is missing.
+
+Android isn't set up yet (it's on the backlog). When it is, it gets its own workflow, the signing key
+stays out of the repo, and the build is uploaded to Play Console by hand, like Trivia Night.
 
 ## App Store notes
 
