@@ -1,0 +1,34 @@
+name: TestFlight build status
+
+# Run from the Actions tab after a TestFlight upload. Waits (up to 40 minutes) for Apple to
+# finish processing the newest build and shows whether testers can install it.
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build number to check (blank = newest)
+        required: false
+        default: ""
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      BUNDLE_ID: com.acesinthesack.pokerpalhomegame
+      BUILD: ${{ inputs.build }}
+      KEY_PATH: ${{ runner.temp }}/asc_key.p8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write API key
+        run: echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"
+      - name: Wait for processing
+        run: |
+          pip install --quiet pyjwt cryptography
+          python3 scripts/build_status.py
+      - name: Remove API key
+        if: always()
+        run: rm -f "$KEY_PATH"
