@@ -22,8 +22,9 @@ jobs:
       CERT_NAME: Pokerpal Home CI
       OUT_DIR: ${{ github.workspace }}/../signing
       # Baked into the app at build time. Set these under Settings > Secrets and variables > Actions > Variables.
-      EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
-      LINK_HOST: ${{ vars.LINK_HOST }}
+      # Defaults to the test server on Storage25 (Tailscale Funnel). Override with repository variables.
+      EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://storage25.tailf14900.ts.net' }}
+      LINK_HOST: ${{ vars.LINK_HOST || 'storage25.tailf14900.ts.net' }}
       EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID }}
       IOS_BUNDLE_ID: com.acesinthesack.pokerpalhomegame
       BUILD_NUMBER: ${{ github.run_number }}
