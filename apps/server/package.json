@@ -7,7 +7,8 @@
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
     "test": "node --import tsx --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "start:prod": "node --env-file-if-exists=.env --import tsx src/index.ts"
   },
   "dependencies": {
     "@pokerpal/engine": "*",
@@ -16,5 +17,9 @@
     "tsx": "^4.20.0",
     "ws": "^8.23.1"
   },
-  "devDependencies": { "@types/ws": "^8.5.0", "@types/node": "^22.0.0", "typescript": "~6.0.3" }
+  "devDependencies": {
+    "@types/ws": "^8.5.0",
+    "@types/node": "^22.0.0",
+    "typescript": "~6.0.3"
+  }
 }
