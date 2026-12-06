@@ -16,7 +16,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # main holds only the README and workflows until the first release branch merges in.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.c.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: echo "app=$([ -f package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: check
+    if: needs.check.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -32,6 +44,8 @@ jobs:
         run: npm run typecheck
 
   ios:
+    needs: check
+    if: needs.check.outputs.app == 'true'
     runs-on: xcode-27
     timeout-minutes: 90
     env:
