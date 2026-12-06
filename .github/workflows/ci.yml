@@ -136,13 +136,15 @@ jobs:
             t 120 xcrun simctl install "$UDID" "$APP" || { echo "install failed"; continue; }
             # 1. Sign-in screen (first launch, signed out)
             t 150 xcrun simctl launch "$UDID" "$BUNDLE_ID" || true
-            sleep 12
+            sleep 25
             t 30 xcrun simctl io "$UDID" screenshot "screenshots/${kind}-1-signin.png" || true
-            # 2-5. Sample tables through the demo deep link
+            # 2-6. Sample tables (demo build only)
             n=2
             for screen in table showdown pineapple lobby blinds; do
-              t 30 xcrun simctl openurl "$UDID" "pokerpal://demo/$screen" || echo "openurl failed: $screen"
-              sleep 10
+              # Launch argument -demoScreen <name> lands in NSUserDefaults, which the demo build reads
+              # (a deep link would stop at iOS's "Open in…?" prompt).
+              t 60 xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" -demoScreen "$screen" || echo "launch failed: $screen"
+              sleep 15
               t 30 xcrun simctl io "$UDID" screenshot "screenshots/${kind}-${n}-${screen}.png" || echo "screenshot failed: $screen"
               n=$((n+1))
             done
