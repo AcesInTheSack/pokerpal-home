@@ -36,7 +36,7 @@ const config: ExpoConfig = {
     // iOS ships first; this keeps the codebase ready for Google Play later.
     package: bundleId,
     adaptiveIcon: {
-      backgroundColor: '#0b2e1f',
+      backgroundColor: '#1E5B3A',
       foregroundImage: './assets/android-icon-foreground.png',
       backgroundImage: './assets/android-icon-background.png',
       monochromeImage: './assets/android-icon-monochrome.png',
