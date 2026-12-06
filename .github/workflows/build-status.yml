@@ -20,7 +20,7 @@ jobs:
       ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
       BUNDLE_ID: com.acesinthesack.pokerpalhomegame
       BUILD: ${{ inputs.build }}
-      KEY_PATH: ${{ runner.temp }}/asc_key.p8
+      KEY_PATH: /tmp/asc_key.p8
     steps:
       - uses: actions/checkout@v4
       - name: Write API key
