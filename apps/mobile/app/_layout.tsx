@@ -1,11 +1,13 @@
 import { registerGlobals } from '@livekit/react-native';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { Platform, Settings } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../src/auth';
 import { Loading } from '../src/components/ui';
 import { C } from '../src/theme';
+import { DEMO } from '../src/config';
 
 registerGlobals();
 
@@ -13,8 +15,16 @@ function Gate() {
   const { ready, user } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  const demoChecked = useRef(false);
   useEffect(() => {
     if (!ready) return;
+    // Screenshot builds only: CI launches with `-demoScreen <name>`, which iOS puts in user defaults
+    // (a deep link would stop at iOS's "Open in…?" prompt).
+    if (DEMO && !demoChecked.current && Platform.OS === 'ios') {
+      demoChecked.current = true;
+      const screen = Settings.get('demoScreen');
+      if (typeof screen === 'string' && screen) { router.replace(`/demo/${screen}`); return; }
+    }
     if (segments[0] === 'demo') return; // screenshot-only sample tables
     const onSignIn = segments[0] === 'sign-in';
     if (!user && !onSignIn) {
