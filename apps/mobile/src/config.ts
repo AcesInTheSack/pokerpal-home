@@ -7,3 +7,5 @@ export const LINK_HOST: string = extra.linkHost ?? 'play.pokerpal.app';
 export const GOOGLE_IOS_CLIENT_ID: string = extra.googleIosClientId ?? '';
 export const GOOGLE_WEB_CLIENT_ID: string = extra.googleWebClientId ?? '';
 export const DEV_AUTH: boolean = !!extra.devAuth;
+/** Screenshot builds only: enables pokerpal://demo/<screen> with sample tables. */
+export const DEMO: boolean = !!extra.demo;

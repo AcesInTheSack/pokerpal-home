@@ -44,7 +44,7 @@ export default function TableScreen() {
   );
 }
 
-function Table({ room, receivedAt, send, error, reconnecting, blocked, setBlocked }: {
+export function Table({ room, receivedAt, send, error, reconnecting, blocked, setBlocked }: {
   room: RoomView; receivedAt: number; send: ReturnType<typeof useTable>['send']; error: string | null; reconnecting: boolean;
   blocked: string[]; setBlocked(b: string[]): void;
 }) {

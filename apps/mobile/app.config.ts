@@ -2,7 +2,7 @@ import type { ExpoConfig } from 'expo/config';
 
 // Everything account-specific comes from environment variables (see .env.example), so nothing secret is committed.
 const env = process.env;
-const bundleId = env.IOS_BUNDLE_ID ?? 'com.pokerpal.homegame';
+const bundleId = env.IOS_BUNDLE_ID ?? 'com.acesinthesack.pokerpalhomegame';
 const linkHost = env.LINK_HOST ?? 'play.pokerpal.app';
 const googleIosClientId = env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? '';
 // Google sign-in on iOS needs the reversed iOS client ID as a URL scheme.
@@ -20,7 +20,8 @@ const config: ExpoConfig = {
   userInterfaceStyle: 'dark',
   ios: {
     bundleIdentifier: bundleId,
-    buildNumber: '1',
+    // CI passes the workflow run number so every TestFlight upload gets a new build number.
+    buildNumber: env.BUILD_NUMBER ?? '1',
     supportsTablet: true,
     usesAppleSignIn: true,
     associatedDomains: [`applinks:${linkHost}`],
@@ -58,6 +59,7 @@ const config: ExpoConfig = {
     googleIosClientId,
     googleWebClientId: env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '',
     devAuth: env.EXPO_PUBLIC_DEV_AUTH === '1',
+    demo: env.EXPO_PUBLIC_DEMO === '1',
     eas: env.EAS_PROJECT_ID ? { projectId: env.EAS_PROJECT_ID } : undefined,
   },
 };

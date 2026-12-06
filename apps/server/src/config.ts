@@ -9,9 +9,9 @@ export const config = {
   /** Secret for signing app session tokens. Required in production. */
   sessionSecret: env.SESSION_SECRET ?? 'dev-only-secret-change-me-dev-only-secret',
   /** iOS bundle id: the audience of Sign in with Apple tokens. */
-  appleBundleId: env.APPLE_BUNDLE_ID ?? 'com.pokerpal.homegame',
+  appleBundleId: env.APPLE_BUNDLE_ID ?? 'com.acesinthesack.pokerpalhomegame',
   /** Apple Team ID, for the universal-link file (apple-app-site-association). */
-  appleTeamId: env.APPLE_TEAM_ID ?? 'TEAMID1234',
+  appleTeamId: env.APPLE_TEAM_ID ?? '6UPLCAZJ8G',
   /** Google OAuth client IDs whose ID tokens we accept (comma separated: iOS client, web client). */
   googleClientIds: (env.GOOGLE_CLIENT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   livekitUrl: env.LIVEKIT_URL ?? '',

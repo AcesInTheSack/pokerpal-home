@@ -15,6 +15,7 @@ function Gate() {
   const router = useRouter();
   useEffect(() => {
     if (!ready) return;
+    if (segments[0] === 'demo') return; // screenshot-only sample tables
     const onSignIn = segments[0] === 'sign-in';
     if (!user && !onSignIn) {
       // Keep where an invite link was heading, so signing in drops you straight into the game.
@@ -42,6 +43,7 @@ function Gate() {
       <Stack.Screen name="crews/[id]" options={{ title: 'Crew' }} />
       <Stack.Screen name="crew/[code]" options={{ title: 'Join crew' }} />
       <Stack.Screen name="settings" options={{ title: 'Account' }} />
+      <Stack.Screen name="demo/[screen]" options={{ headerShown: false }} />
     </Stack>
   );
 }
