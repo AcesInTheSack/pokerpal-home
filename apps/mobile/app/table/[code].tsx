@@ -1,0 +1,323 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import * as SMS from 'expo-sms';
+import * as Clipboard from 'expo-clipboard';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GAME_NAMES, type RoomView, type SeatView } from '@pokerpal/engine';
+import { useNow, useTable } from '../../src/useTable';
+import { VideoProvider, useVideo } from '../../src/video';
+import { TableView } from '../../src/components/TableView';
+import { ActionPanel } from '../../src/components/ActionPanel';
+import { Button, Loading } from '../../src/components/ui';
+import { api } from '../../src/api';
+import { LINK_HOST } from '../../src/config';
+import { C, chips } from '../../src/theme';
+
+export default function TableScreen() {
+  const { code } = useLocalSearchParams<{ code: string }>();
+  const router = useRouter();
+  const { room, receivedAt, status, error, clearError, send } = useTable(String(code).toUpperCase());
+  const [blocked, setBlocked] = useState<string[]>([]);
+
+  useEffect(() => {
+    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
+    api<{ userId: string }[]>('/blocks').then((b) => setBlocked(b.map((x) => x.userId))).catch(() => {});
+    return () => { ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {}); };
+  }, []);
+
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(clearError, 3500);
+    return () => clearTimeout(t);
+  }, [error, clearError]);
+
+  if (status === 'kicked') return <Gone text="The host removed you from this game." onBack={() => router.replace('/')} />;
+  if (status === 'gone') return <Gone text="This game isn't available. It may have ended." onBack={() => router.replace('/')} />;
+  if (!room) return <Loading />;
+
+  return (
+    <VideoProvider code={room.code} seated={room.you.seat !== null} blocked={blocked}>
+      <Table room={room} receivedAt={receivedAt} send={send} error={error} reconnecting={status === 'reconnecting'} blocked={blocked} setBlocked={setBlocked} />
+    </VideoProvider>
+  );
+}
+
+function Table({ room, receivedAt, send, error, reconnecting, blocked, setBlocked }: {
+  room: RoomView; receivedAt: number; send: ReturnType<typeof useTable>['send']; error: string | null; reconnecting: boolean;
+  blocked: string[]; setBlocked(b: string[]): void;
+}) {
+  const router = useRouter();
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const now = useNow();
+  const video = useVideo();
+  const [menu, setMenu] = useState(false);
+  const [player, setPlayer] = useState<SeatView | null>(null);
+  const [moveFrom, setMoveFrom] = useState<string | null>(null);
+  const isHost = room.you.isHost;
+  const me = room.seats.find((s) => s.userId === room.you.userId) ?? null;
+  const hand = room.hand;
+  const legal = hand?.legal && hand.phase === 'betting' ? hand.legal : null;
+  // The table takes the left part of the screen; actions live in a column on the right.
+  const W = width - insets.left - insets.right - SIDE;
+  const H = height - 44 - insets.top;
+
+  const invite = useCallback(async () => {
+    const link = `https://${LINK_HOST}/join/${room.code}`;
+    const s = room.settings;
+    const msg = `Join my Pokerpal poker game "${s.name}": ${GAME_NAMES[s.gameType]}, ${s.mode === 'tournament' ? 'tournament' : 'points'} mode, blinds ${s.smallBlind}/${s.bigBlind}, ${chips(s.startingStack)} chips. Code ${room.code}\n${link}\n(Free play chips only.)`;
+    const canText = await SMS.isAvailableAsync();
+    const options: any[] = [];
+    if (canText) options.push({ text: 'Text message', onPress: () => SMS.sendSMSAsync([], msg) });
+    options.push({ text: 'Share…', onPress: () => Share.share({ message: msg }) });
+    options.push({ text: 'Copy code', onPress: () => Clipboard.setStringAsync(room.code) });
+    options.push({ text: 'Cancel', style: 'cancel' });
+    Alert.alert('Invite friends', `Game code ${room.code}`, options);
+  }, [room.code, room.settings]);
+
+  const onSeatPress = (seat: number, occ: SeatView | null) => {
+    if (moveFrom) {
+      send({ t: 'moveSeat', userId: moveFrom, seat });
+      setMoveFrom(null);
+      return;
+    }
+    if (!occ) return send({ t: 'sit', seat });
+    setPlayer(occ);
+  };
+
+  const b = room.blinds;
+  const clock = b.msLeftInLevel !== null && room.settings.mode === 'tournament'
+    ? ` · L${b.level} ${fmt(room.status === 'running' ? b.msLeftInLevel - (now - receivedAt) : b.msLeftInLevel)}`
+    : '';
+
+  return (
+    <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
+      {/* Top bar */}
+      <View style={st.top}>
+        <Pressable onPress={() => setMenu(true)} style={st.iconBtn} accessibilityLabel="Game menu"><Text style={st.icon}>☰</Text></Pressable>
+        <Text style={st.title} numberOfLines={1}>{room.settings.name} · {room.code}</Text>
+        <Text style={st.blinds}>{GAME_NAMES[room.settings.gameType]} · {chips(b.smallBlind)}/{chips(b.bigBlind)}{clock}</Text>
+        <View style={{ flex: 1 }} />
+        {video.status && <Text style={st.videoStatus}>{video.status}</Text>}
+        {video.available && me && (
+          <>
+            <Pressable onPress={video.toggleMic} style={[st.iconBtn, !video.micOn && st.off]} accessibilityLabel={video.micOn ? 'Mute' : 'Unmute'}>
+              <Text style={st.icon}>{video.micOn ? '🎙' : '🔇'}</Text>
+            </Pressable>
+            <Pressable onPress={video.toggleCam} style={[st.iconBtn, !video.camOn && st.off]} accessibilityLabel={video.camOn ? 'Camera off' : 'Camera on'}>
+              <Text style={st.icon}>{video.camOn ? '📷' : '🚫'}</Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+
+      <TableView
+        room={room} width={W} height={H} now={now} blocked={blocked} moveFrom={moveFrom}
+        onSeatPress={onSeatPress}
+        onDiscard={(card) => send({ t: 'discard', card })}
+      />
+
+      {/* Action area, bottom right */}
+      <View style={[st.actions, { right: insets.right + 8, bottom: 8 }]} pointerEvents="box-none">
+        {legal && hand && <ActionPanel key={`${hand.handNo}-${hand.street}-${legal.minTo}-${legal.callAmount}`} hand={hand} legal={legal} onAct={(action) => send({ t: 'act', action })} />}
+        {room.status === 'lobby' && (
+          <View style={st.lobbyBox}>
+            <Text style={st.lobbyText}>{room.seats.length} seated · tap a seat to sit</Text>
+            <Button small title="Invite friends" kind="secondary" onPress={invite} />
+            {isHost && <Button small title="Draw seats" kind="ghost" onPress={() => send({ t: 'shuffleSeats' })} />}
+            {isHost && <Button small title={`Deal (${room.seats.length})`} onPress={() => send({ t: 'start' })} disabled={room.seats.length < 2} />}
+            {!isHost && <Text style={st.lobbyText}>Waiting for the host to deal</Text>}
+          </View>
+        )}
+        {room.status === 'running' && isHost && !room.settings.autoDeal && (!hand || hand.phase === 'complete') && (
+          <Button small title="Deal next hand" onPress={() => send({ t: 'deal' })} />
+        )}
+        {me && me.stack === 0 && room.settings.mode === 'points' && room.settings.allowRebuys && (!hand || hand.phase === 'complete' || !hand.players.some((p) => p.playerId === me.userId)) && (
+          <Button small title={`Rebuy ${chips(room.settings.startingStack)}`} onPress={() => send({ t: 'rebuy' })} />
+        )}
+        {me?.sittingOut && room.status !== 'finished' && <Button small title="I'm back" onPress={() => send({ t: 'sitIn' })} />}
+      </View>
+
+      {moveFrom && (
+        <View style={st.toast}><Text style={st.toastText}>Tap a seat to move {room.seats.find((s) => s.userId === moveFrom)?.name}. </Text>
+          <Pressable onPress={() => setMoveFrom(null)}><Text style={[st.toastText, { color: C.gold }]}>Cancel</Text></Pressable></View>
+      )}
+      {room.pausePending && <View style={st.toast}><Text style={st.toastText}>Game will pause after this hand</Text></View>}
+      {reconnecting && <View style={st.toast}><Text style={st.toastText}>Reconnecting… your seat is held</Text></View>}
+      {error && <View style={[st.toast, { backgroundColor: '#7a1c17' }]}><Text style={st.toastText}>{error}</Text></View>}
+
+      {room.status === 'paused' && <PausedOverlay room={room} onResume={() => send({ t: 'resume' })} onHome={() => router.replace('/')} onEnd={() => confirmEnd(() => send({ t: 'end' }))} />}
+      {room.status === 'finished' && <FinishedOverlay room={room} onHome={() => router.replace('/')} />}
+
+      <GameMenu
+        visible={menu} room={room} onClose={() => setMenu(false)} send={send} invite={invite}
+        onLeave={() => { setMenu(false); router.replace('/'); }}
+      />
+      <PlayerMenu
+        player={player} room={room} blocked={blocked} setBlocked={setBlocked} onClose={() => setPlayer(null)} send={send}
+        onMove={(id) => { setPlayer(null); setMoveFrom(id); }}
+      />
+    </View>
+  );
+}
+
+const SIDE = 200;
+const fmt = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const confirmEnd = (go: () => void) => Alert.alert('End the game?', 'Final results and the leaderboard are saved. This cannot be undone.', [
+  { text: 'Keep playing', style: 'cancel' }, { text: 'End game', style: 'destructive', onPress: go },
+]);
+
+function GameMenu({ visible, room, onClose, send, invite, onLeave }: {
+  visible: boolean; room: RoomView; onClose(): void; send: ReturnType<typeof useTable>['send']; invite(): void; onLeave(): void;
+}) {
+  const isHost = room.you.isHost;
+  const me = room.seats.find((s) => s.userId === room.you.userId);
+  const s = room.settings;
+  const item = (label: string, fn: () => void, danger = false) => (
+    <Pressable key={label} onPress={() => { onClose(); fn(); }} style={st.menuItem}>
+      <Text style={[st.menuText, danger && { color: '#ff8f87' }]}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['landscape', 'portrait']}>
+      <Pressable style={st.scrim} onPress={onClose}>
+        <View style={st.sheet}>
+          <ScrollView>
+            <Text style={st.sheetTitle}>{s.name}</Text>
+            <Text style={st.sheetSub}>
+              {GAME_NAMES[s.gameType]} · {s.mode === 'tournament' ? `Tournament, ${s.levelMinutes}-min levels` : `Points${s.allowRebuys ? ', rebuys on' : ''}`} · {s.actionSeconds}s timer · Absent on resume: {s.absentPolicy === 'freeze' ? 'freeze' : 'blind out'}
+            </Text>
+            {item('Invite friends', invite)}
+            {me && !me.sittingOut && room.status !== 'finished' && item('Sit out', () => send({ t: 'sitOut' }))}
+            {me?.sittingOut && item("I'm back", () => send({ t: 'sitIn' }))}
+            {isHost && room.status === 'running' && item(room.pausePending ? 'Pausing after this hand…' : 'Pause and save game', () => send({ t: 'pause' }))}
+            {isHost && room.status === 'paused' && item('Resume game', () => send({ t: 'resume' }))}
+            {isHost && room.status !== 'lobby' && item(s.autoDeal ? 'Turn off auto-deal (I press Deal)' : 'Turn on auto-deal', () => send({ t: 'settings', settings: { autoDeal: !s.autoDeal } }))}
+            {isHost && item(`Absent players on resume: ${s.absentPolicy === 'freeze' ? 'Freeze' : 'Blind out'} (change)`, () => send({ t: 'settings', settings: { absentPolicy: s.absentPolicy === 'freeze' ? 'blindOut' : 'freeze' } }))}
+            {isHost && item(`Action timer: ${s.actionSeconds}s (change)`, () => send({ t: 'settings', settings: { actionSeconds: s.actionSeconds >= 60 ? 15 : s.actionSeconds + 15 } }))}
+            {isHost && (room.status === 'paused' || room.status === 'lobby') && item('End game', () => confirmEnd(() => send({ t: 'end' })), true)}
+            {item('Back to home (keep my seat)', onLeave)}
+            {me && (room.status === 'lobby' || room.settings.mode === 'points' || me.busted) && item('Leave table', () => { send({ t: 'stand' }); onLeave(); }, true)}
+            <Text style={st.fine}>Play chips only. Chips can't be bought or cashed out.</Text>
+          </ScrollView>
+        </View>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const REASONS = ['Harassment or hate', 'Sexual or explicit video', 'Cheating or collusion', 'Spam', 'Other'];
+
+/** Tap a player: report, block, and host controls (move, remove). App Store guideline 1.2. */
+function PlayerMenu({ player, room, blocked, setBlocked, onClose, send, onMove }: {
+  player: SeatView | null; room: RoomView; blocked: string[]; setBlocked(b: string[]): void; onClose(): void;
+  send: ReturnType<typeof useTable>['send']; onMove(id: string): void;
+}) {
+  const [reporting, setReporting] = useState(false);
+  const [details, setDetails] = useState('');
+  if (!player) return null;
+  const isMe = player.userId === room.you.userId;
+  const isBlocked = blocked.includes(player.userId);
+  const handLive = !!room.hand && room.hand.phase !== 'complete';
+  const close = () => { setReporting(false); setDetails(''); onClose(); };
+  const toggleBlock = async () => {
+    if (isBlocked) { await api(`/blocks/${player.userId}`, { method: 'DELETE' }); setBlocked(blocked.filter((x) => x !== player.userId)); }
+    else { await api('/blocks', { method: 'POST', body: { userId: player.userId } }); setBlocked([...blocked, player.userId]); }
+    close();
+  };
+  const report = async (reason: string) => {
+    await api('/reports', { method: 'POST', body: { userId: player.userId, reason, details: details || null, gameId: room.id } });
+    close();
+    Alert.alert('Report sent', 'Thanks. You can also block this player so you no longer see or hear them.');
+  };
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={close} supportedOrientations={['landscape', 'portrait']}>
+      <Pressable style={st.scrim} onPress={close}>
+        <Pressable style={st.sheet} onPress={() => {}}>
+          <Text style={st.sheetTitle}>{player.name}</Text>
+          <Text style={st.sheetSub}>{chips(player.stack)} chips{room.settings.mode === 'points' ? ` · ${player.buyIns} buy-in${player.buyIns > 1 ? 's' : ''}` : ''}</Text>
+          {reporting ? (
+            <>
+              <TextInput value={details} onChangeText={setDetails} placeholder="What happened? (optional)" placeholderTextColor={C.mute} style={st.input} multiline />
+              {REASONS.map((r) => <Pressable key={r} onPress={() => report(r)} style={st.menuItem}><Text style={st.menuText}>{r}</Text></Pressable>)}
+            </>
+          ) : (
+            <>
+              {room.you.isHost && !handLive && room.status !== 'running' && <Pressable onPress={() => onMove(player.userId)} style={st.menuItem}><Text style={st.menuText}>Move to another seat</Text></Pressable>}
+              {room.you.isHost && !handLive && room.status === 'running' && <Text style={st.fine}>Pause the game to rearrange seats.</Text>}
+              {!isMe && <Pressable onPress={() => setReporting(true)} style={st.menuItem}><Text style={st.menuText}>Report player</Text></Pressable>}
+              {!isMe && <Pressable onPress={toggleBlock} style={st.menuItem}><Text style={st.menuText}>{isBlocked ? 'Unblock' : 'Block (hide video and audio)'}</Text></Pressable>}
+              {room.you.isHost && !isMe && (
+                <Pressable onPress={() => Alert.alert(`Remove ${player.name}?`, 'They will be folded if in a hand and cannot rejoin this game.', [
+                  { text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { send({ t: 'kick', userId: player.userId }); close(); } }])} style={st.menuItem}>
+                  <Text style={[st.menuText, { color: '#ff8f87' }]}>Remove from game</Text>
+                </Pressable>
+              )}
+            </>
+          )}
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+function PausedOverlay({ room, onResume, onHome, onEnd }: { room: RoomView; onResume(): void; onHome(): void; onEnd(): void }) {
+  return (
+    <View style={st.overlay}>
+      <View style={st.card}>
+        <Text style={st.sheetTitle}>Game paused and saved</Text>
+        <Text style={st.sheetSub}>Stacks and seats are saved{room.settings.mode === 'tournament' ? ' and the blind clock is stopped' : ''}. Come back any time with code {room.code}.</Text>
+        {room.you.isHost ? <Button title="Resume game" onPress={onResume} /> : <Text style={st.sheetSub}>Waiting for the host to resume.</Text>}
+        <Button title="Back to home" kind="ghost" onPress={onHome} />
+        {room.you.isHost && <Button small title="End game" kind="danger" onPress={onEnd} />}
+      </View>
+    </View>
+  );
+}
+
+function FinishedOverlay({ room, onHome }: { room: RoomView; onHome(): void }) {
+  return (
+    <View style={st.overlay}>
+      <View style={st.card}>
+        <Text style={st.sheetTitle}>Final results</Text>
+        {(room.standings ?? []).map((s) => <Text key={s.userId} style={st.menuText}>{s.place}. {s.name}</Text>)}
+        <Button title="Back to home" onPress={onHome} />
+      </View>
+    </View>
+  );
+}
+
+function Gone({ text, onBack }: { text: string; onBack(): void }) {
+  return (
+    <View style={[st.overlay, { position: 'relative', flex: 1 }]}>
+      <View style={st.card}><Text style={st.sheetTitle}>{text}</Text><Button title="Back to home" onPress={onBack} /></View>
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  top: { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, gap: 8 },
+  title: { color: C.ink, fontWeight: '800', fontSize: 15, maxWidth: 220 },
+  blinds: { color: C.mute, fontWeight: '600', fontSize: 13 },
+  videoStatus: { color: C.mute, fontSize: 12 },
+  iconBtn: { width: 38, height: 34, borderRadius: 10, backgroundColor: C.panel, alignItems: 'center', justifyContent: 'center' },
+  off: { backgroundColor: '#5a1d19' },
+  icon: { fontSize: 17, color: C.ink },
+  actions: { position: 'absolute', alignItems: 'flex-end', width: SIDE - 12 },
+  lobbyBox: { backgroundColor: 'rgba(5,25,16,0.88)', borderRadius: 16, padding: 10, borderWidth: 1, borderColor: C.line, width: 184 },
+  lobbyText: { color: C.mute, fontSize: 13, marginVertical: 4, textAlign: 'center' },
+  toast: { position: 'absolute', top: 52, alignSelf: 'center', flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.8)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12 },
+  toastText: { color: C.ink, fontWeight: '700' },
+  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
+  sheet: { width: 420, maxWidth: '92%', maxHeight: '90%', backgroundColor: C.bg2, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: C.line },
+  sheetTitle: { color: C.ink, fontSize: 20, fontWeight: '800', marginBottom: 4 },
+  sheetSub: { color: C.mute, fontSize: 14, marginBottom: 10, lineHeight: 19 },
+  menuItem: { paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
+  menuText: { color: C.ink, fontSize: 16, fontWeight: '600', paddingVertical: 2 },
+  fine: { color: C.mute, fontSize: 12, marginTop: 10 },
+  input: { backgroundColor: C.panel, color: C.ink, borderRadius: 10, padding: 10, minHeight: 60, marginBottom: 8 },
+  overlay: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
+  card: { width: 380, maxWidth: '90%', backgroundColor: C.bg2, borderRadius: 18, padding: 18, borderWidth: 1, borderColor: C.line },
+});

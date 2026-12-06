@@ -1,0 +1,13 @@
+{
+  "name": "@pokerpal/engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "test": "node --import tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": { "tsx": "^4.20.0", "typescript": "~6.0.3", "@types/node": "^22.0.0" }
+}

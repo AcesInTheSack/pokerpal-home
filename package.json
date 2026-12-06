@@ -1,0 +1,11 @@
+{
+  "name": "pokerpal-home",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "test": "npm run test -w @pokerpal/engine && npm run test -w @pokerpal/server",
+    "server": "npm run start -w @pokerpal/server",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}

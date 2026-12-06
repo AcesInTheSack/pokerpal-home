@@ -1,0 +1,20 @@
+{
+  "name": "@pokerpal/server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "test": "node --import tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@pokerpal/engine": "*",
+    "jose": "^6.3.0",
+    "livekit-server-sdk": "^2.20.1",
+    "tsx": "^4.20.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": { "@types/ws": "^8.5.0", "@types/node": "^22.0.0", "typescript": "~6.0.3" }
+}

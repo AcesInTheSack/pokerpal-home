@@ -1,0 +1,127 @@
+/** Types shared by the game server and the iOS app. */
+import type { Card } from './cards';
+import type { Action, GameType, HandView } from './hand';
+
+export type GameMode = 'points' | 'tournament';
+/** What happens to a player who is missing when a saved game resumes. */
+export type AbsentPolicy = 'blindOut' | 'freeze';
+
+export interface RoomSettings {
+  name: string;
+  gameType: GameType;
+  mode: GameMode;
+  smallBlind: number;
+  bigBlind: number;
+  startingStack: number;
+  maxSeats: number; // 2-10
+  actionSeconds: number;
+  absentPolicy: AbsentPolicy;
+  /** Points mode: allow rebuys when a stack runs out. */
+  allowRebuys: boolean;
+  /** Tournament: minutes per blind level. */
+  levelMinutes: number;
+  /** Deal the next hand automatically. When false, the host presses Deal each hand. */
+  autoDeal: boolean;
+}
+
+export const DEFAULT_SETTINGS: RoomSettings = {
+  name: 'Home Game',
+  gameType: 'NLHE',
+  mode: 'points',
+  smallBlind: 5,
+  bigBlind: 10,
+  startingStack: 1000,
+  maxSeats: 9,
+  actionSeconds: 30,
+  absentPolicy: 'blindOut',
+  allowRebuys: true,
+  levelMinutes: 15,
+  autoDeal: true,
+};
+
+export const GAME_NAMES: Record<GameType, string> = {
+  NLHE: "No-Limit Hold'em",
+  LHE: "Limit Hold'em",
+  PINEAPPLE: 'No-Limit Pineapple',
+  CRAZY_PINEAPPLE: 'Crazy Pineapple',
+};
+
+export type RoomStatus = 'lobby' | 'running' | 'paused' | 'finished';
+
+export interface SeatView {
+  seat: number;
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+  stack: number;
+  connected: boolean;
+  sittingOut: boolean;
+  /** Absent at resume under the freeze policy: not dealt in, no blinds. */
+  frozen: boolean;
+  busted: boolean;
+  buyIns: number;
+  finishPlace: number | null;
+}
+
+export interface BlindLevel { level: number; smallBlind: number; bigBlind: number }
+
+export interface RoomView {
+  id: string;
+  code: string;
+  hostId: string;
+  settings: RoomSettings;
+  status: RoomStatus;
+  pausePending: boolean;
+  seats: SeatView[];
+  /** Signed-in users here without a seat (watching). */
+  watchers: { userId: string; name: string }[];
+  hand: HandView | null;
+  handNo: number;
+  /** Epoch ms when the current player's clock runs out. */
+  actionDeadline: number | null;
+  discardDeadline: number | null;
+  /** Epoch ms when the next hand deals (auto-deal). */
+  nextHandAt: number | null;
+  blinds: { smallBlind: number; bigBlind: number; level: number; msLeftInLevel: number | null; next: BlindLevel | null };
+  standings: { userId: string; name: string; place: number }[] | null;
+  you: { userId: string; seat: number | null; isHost: boolean };
+  crewId: string | null;
+}
+
+export type ClientMessage =
+  | { t: 'sit'; seat?: number }
+  | { t: 'stand' }
+  | { t: 'start' }
+  | { t: 'deal' }
+  | { t: 'act'; action: Action }
+  | { t: 'discard'; card: Card }
+  | { t: 'pause' }
+  | { t: 'resume' }
+  | { t: 'end' }
+  | { t: 'rebuy' }
+  | { t: 'sitOut' }
+  | { t: 'sitIn' }
+  | { t: 'kick'; userId: string }
+  | { t: 'moveSeat'; userId: string; seat: number }
+  | { t: 'shuffleSeats' }
+  | { t: 'settings'; settings: Partial<RoomSettings> }
+  | { t: 'ping' };
+
+export type ServerMessage =
+  | { t: 'state'; room: RoomView }
+  | { t: 'error'; message: string }
+  | { t: 'kicked' }
+  | { t: 'pong' };
+
+export interface PlayerStatsSummary {
+  hands: number;
+  vpip: number; // %
+  pfr: number; // % (raise %)
+  fold: number; // % of hands folded
+  sawFlop: number; // %
+  showdown: number; // % of hands reaching showdown
+  showdownWon: number; // % of showdowns won
+  won: number; // hands won
+  netPoints: number;
+  games: number;
+}

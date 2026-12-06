@@ -1,0 +1,58 @@
+import { registerGlobals } from '@livekit/react-native';
+import { useEffect } from 'react';
+import { Stack, useRouter, useSegments } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AuthProvider, useAuth } from '../src/auth';
+import { Loading } from '../src/components/ui';
+import { C } from '../src/theme';
+
+registerGlobals();
+
+function Gate() {
+  const { ready, user } = useAuth();
+  const segments = useSegments();
+  const router = useRouter();
+  useEffect(() => {
+    if (!ready) return;
+    const onSignIn = segments[0] === 'sign-in';
+    if (!user && !onSignIn) {
+      // Keep where an invite link was heading, so signing in drops you straight into the game.
+      const next = '/' + segments.join('/');
+      router.replace({ pathname: '/sign-in', params: next !== '/' ? { next } : {} });
+    } else if (user && onSignIn) router.replace('/');
+  }, [ready, user, segments, router]);
+  if (!ready) return <Loading />;
+  return (
+    <Stack
+      screenOptions={{
+        headerStyle: { backgroundColor: C.bg }, headerTintColor: C.ink, headerTitleStyle: { fontWeight: '800' },
+        contentStyle: { backgroundColor: C.bg }, headerShadowVisible: false,
+      }}
+    >
+      <Stack.Screen name="index" options={{ title: 'Pokerpal Home Game', headerShown: false }} />
+      <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+      <Stack.Screen name="table/[code]" options={{ headerShown: false, gestureEnabled: false }} />
+      <Stack.Screen name="host" options={{ title: 'Host a game' }} />
+      <Stack.Screen name="join/index" options={{ title: 'Join a game' }} />
+      <Stack.Screen name="join/[code]" options={{ title: 'Join' }} />
+      <Stack.Screen name="stats" options={{ title: 'My stats' }} />
+      <Stack.Screen name="history" options={{ title: 'Hand history' }} />
+      <Stack.Screen name="crews/index" options={{ title: 'Crews' }} />
+      <Stack.Screen name="crews/[id]" options={{ title: 'Crew' }} />
+      <Stack.Screen name="crew/[code]" options={{ title: 'Join crew' }} />
+      <Stack.Screen name="settings" options={{ title: 'Account' }} />
+    </Stack>
+  );
+}
+
+export default function Root() {
+  return (
+    <SafeAreaProvider>
+      <StatusBar style="light" />
+      <AuthProvider>
+        <Gate />
+      </AuthProvider>
+    </SafeAreaProvider>
+  );
+}

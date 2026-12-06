@@ -1,0 +1,708 @@
+/**
+ * A private table: seats, the hand in progress, timers, host controls, pause/resume and modes.
+ * The server is the only dealer: it shuffles with crypto.randomInt and sends each phone only
+ * what that player may see.
+ */
+import { randomInt } from 'node:crypto';
+import {
+  Hand, blindSchedule, fullDeck, shuffle,
+  type ClientMessage, type HandHistory, type RoomSettings, type RoomStatus, type RoomView, type SeatView,
+} from '@pokerpal/engine';
+import { config } from './config';
+
+export interface SeatState {
+  seat: number;
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+  stack: number;
+  buyIns: number;
+  sittingOut: boolean;
+  /** Why they are sitting out: 'self' stays until they sit back in; the others clear when they reconnect. */
+  sitOutReason: 'self' | 'timeout' | 'absent' | null;
+  frozen: boolean;
+  busted: boolean;
+  finishPlace: number | null;
+  timeouts: number;
+  /** Leaves (or is removed) when the current hand ends. */
+  leaving: boolean;
+}
+
+export interface PersistedState {
+  seats: SeatState[];
+  handNo: number;
+  buttonSeat: number;
+  level: number;
+  levelMsLeft: number | null;
+  seatsArranged: boolean;
+  /** Chips players took with them when they left a Points game (userId -> net). */
+  departed: Record<string, { name: string; net: number }>;
+  standings: { userId: string; name: string; place: number }[] | null;
+  kicked: string[];
+}
+
+export interface RoomHooks {
+  persist(room: Room): void;
+  handDone(room: Room, history: HandHistory): void;
+  finished(room: Room, results: { userId: string; net: number; place: number | null }[]): void;
+  isBlockedByHost(hostId: string, userId: string): boolean;
+}
+
+export interface Conn {
+  userId: string;
+  send(msg: unknown): void;
+  close(): void;
+}
+
+export class Room {
+  id: string;
+  code: string;
+  hostId: string;
+  crewId: string | null;
+  settings: RoomSettings;
+  status: RoomStatus;
+  seats: SeatState[] = [];
+  hand: Hand | null = null;
+  handNo = 0;
+  buttonSeat = -1;
+  pausePending = false;
+  seatsArranged = false;
+  departed: PersistedState['departed'] = {};
+  standings: PersistedState['standings'] = null;
+  kicked = new Set<string>();
+  /** When the last phone left, for sweeping idle rooms out of memory. */
+  idleSince: number | null = Date.now();
+  private conns = new Map<string, Set<Conn>>();
+  private names = new Map<string, string>();
+  private level = 0;
+  private levelEndsAt: number | null = null;
+  private levelMsLeft: number | null = null;
+  private actionDeadline: number | null = null;
+  private discardDeadline: number | null = null;
+  private nextHandAt: number | null = null;
+  private turnTimer: NodeJS.Timeout | null = null;
+  private dealTimer: NodeJS.Timeout | null = null;
+  private hostTimer: NodeJS.Timeout | null = null;
+  private schedule;
+
+  constructor(
+    init: { id: string; code: string; hostId: string; crewId: string | null; settings: RoomSettings; status: RoomStatus; state?: PersistedState },
+    private hooks: RoomHooks,
+  ) {
+    this.id = init.id;
+    this.code = init.code;
+    this.hostId = init.hostId;
+    this.crewId = init.crewId;
+    this.settings = init.settings;
+    this.status = init.status;
+    this.schedule = blindSchedule(this.settings.smallBlind, this.settings.bigBlind);
+    const s = init.state;
+    if (s) {
+      this.seats = s.seats.map((x) => ({ ...x, leaving: false }));
+      this.handNo = s.handNo;
+      this.buttonSeat = s.buttonSeat;
+      this.level = s.level;
+      this.levelMsLeft = s.levelMsLeft;
+      this.seatsArranged = s.seatsArranged;
+      this.departed = s.departed ?? {};
+      this.standings = s.standings;
+      this.kicked = new Set(s.kicked ?? []);
+      // A game that was live when the server stopped comes back paused; the unfinished hand is void.
+      if (this.status === 'running') this.status = 'paused';
+    }
+  }
+
+  // ---------- persistence ----------
+
+  snapshot(): PersistedState {
+    return {
+      seats: this.seats.map((s) => ({ ...s })),
+      handNo: this.handNo,
+      buttonSeat: this.buttonSeat,
+      level: this.level,
+      levelMsLeft: this.levelEndsAt ? Math.max(0, this.levelEndsAt - Date.now()) : this.levelMsLeft,
+      seatsArranged: this.seatsArranged,
+      departed: this.departed,
+      standings: this.standings,
+      kicked: [...this.kicked],
+    };
+  }
+
+  /** Stacks are saved between hands only, so a crash mid-hand voids that hand rather than corrupting stacks. */
+  private persist() {
+    if (this.hand && !this.hand.isComplete) return;
+    this.hooks.persist(this);
+  }
+
+  playerIds() {
+    return [...new Set([...this.seats.map((s) => s.userId), ...this.conns.keys()])];
+  }
+
+  // ---------- connections ----------
+
+  isConnected(userId: string) { return (this.conns.get(userId)?.size ?? 0) > 0; }
+  seatOf(userId: string) { return this.seats.find((s) => s.userId === userId) ?? null; }
+  hasMember(userId: string) { return !!this.seatOf(userId) || this.isConnected(userId); }
+
+  connect(conn: Conn, user: { id: string; name: string; avatar_url: string | null }) {
+    if (this.kicked.has(user.id)) { conn.send({ t: 'kicked' }); conn.close(); return; }
+    if (this.hooks.isBlockedByHost(this.hostId, user.id) && !this.seatOf(user.id)) {
+      conn.send({ t: 'error', message: 'This game is private.' }); conn.close(); return;
+    }
+    let set = this.conns.get(user.id);
+    if (!set) this.conns.set(user.id, (set = new Set()));
+    set.add(conn);
+    this.idleSince = null;
+    this.names.set(user.id, user.name);
+    const seat = this.seatOf(user.id);
+    if (seat) {
+      seat.name = user.name;
+      if (seat.frozen) seat.frozen = false;
+      if (seat.sittingOut && seat.sitOutReason !== 'self') { seat.sittingOut = false; seat.sitOutReason = null; seat.timeouts = 0; }
+    }
+    if (user.id === this.hostId && this.hostTimer) { clearTimeout(this.hostTimer); this.hostTimer = null; }
+    this.broadcast();
+    if (this.status === 'running' && !this.hand && this.settings.autoDeal) this.scheduleDeal();
+  }
+
+  disconnect(conn: Conn) {
+    const set = this.conns.get(conn.userId);
+    set?.delete(conn);
+    if (set && set.size === 0) {
+      this.conns.delete(conn.userId);
+      if (this.conns.size === 0) this.idleSince = Date.now();
+      if (conn.userId === this.hostId) {
+        this.hostTimer = setTimeout(() => this.passHost(), config.hostGraceSeconds * 1000);
+      }
+    }
+    this.broadcast();
+  }
+
+  connectionCount() { return [...this.conns.values()].reduce((n, s) => n + s.size, 0); }
+
+  /** Host role moves to the next connected seated player (clockwise), or any connected watcher. */
+  private passHost() {
+    this.hostTimer = null;
+    if (this.isConnected(this.hostId)) return;
+    const from = this.seatOf(this.hostId)?.seat ?? -1;
+    const seated = this.seats.slice().sort((a, b) => a.seat - b.seat);
+    const order = [...seated.filter((s) => s.seat > from), ...seated.filter((s) => s.seat <= from)];
+    const next = order.find((s) => s.userId !== this.hostId && this.isConnected(s.userId))?.userId
+      ?? [...this.conns.keys()].find((id) => id !== this.hostId);
+    if (next) {
+      this.hostId = next;
+      this.hooks.persist(this);
+      this.broadcast();
+    }
+  }
+
+  // ---------- views ----------
+
+  private blindsNow() {
+    if (this.settings.mode !== 'tournament') return { smallBlind: this.settings.smallBlind, bigBlind: this.settings.bigBlind, level: 1 };
+    this.rollLevel();
+    const l = this.schedule[Math.min(this.level, this.schedule.length - 1)];
+    return { smallBlind: l.smallBlind, bigBlind: l.bigBlind, level: l.level };
+  }
+
+  /** Moves the tournament clock forward through any levels that have ended. */
+  private rollLevel() {
+    const ms = this.settings.levelMinutes * 60_000;
+    while (this.levelEndsAt && Date.now() >= this.levelEndsAt && this.level < this.schedule.length - 1) {
+      this.level++;
+      this.levelEndsAt += ms;
+    }
+  }
+
+  view(userId: string): RoomView {
+    const b = this.blindsNow();
+    const tourney = this.settings.mode === 'tournament';
+    const msLeft = tourney ? (this.levelEndsAt ? Math.max(0, this.levelEndsAt - Date.now()) : this.levelMsLeft ?? this.settings.levelMinutes * 60_000) : null;
+    const next = tourney ? this.schedule[this.level + 1] ?? null : null;
+    const handView = this.hand ? this.hand.view(this.seatOf(userId) ? userId : null) : null;
+    const seats: SeatView[] = this.seats.map((s) => {
+      const hp = handView?.players.find((p) => p.playerId === s.userId);
+      return {
+        seat: s.seat, userId: s.userId, name: s.name, avatarUrl: s.avatarUrl,
+        stack: hp ? hp.stack : s.stack,
+        connected: this.isConnected(s.userId), sittingOut: s.sittingOut, frozen: s.frozen, busted: s.busted,
+        buyIns: s.buyIns, finishPlace: s.finishPlace,
+      };
+    });
+    return {
+      id: this.id, code: this.code, hostId: this.hostId, settings: this.settings, status: this.status, pausePending: this.pausePending,
+      seats,
+      watchers: [...this.conns.keys()].filter((id) => !this.seatOf(id)).map((id) => ({ userId: id, name: this.names.get(id) ?? 'Player' })),
+      hand: handView, handNo: this.handNo,
+      actionDeadline: this.actionDeadline, discardDeadline: this.discardDeadline, nextHandAt: this.nextHandAt,
+      blinds: { ...b, msLeftInLevel: msLeft, next },
+      standings: this.standings,
+      you: { userId, seat: this.seatOf(userId)?.seat ?? null, isHost: userId === this.hostId },
+      crewId: this.crewId,
+    };
+  }
+
+  broadcast() {
+    for (const [uid, set] of this.conns) {
+      const msg = { t: 'state', room: this.view(uid) };
+      for (const c of set) c.send(msg);
+    }
+  }
+
+  private error(userId: string, message: string) {
+    for (const c of this.conns.get(userId) ?? []) c.send({ t: 'error', message });
+  }
+
+  // ---------- messages ----------
+
+  handle(userId: string, msg: ClientMessage) {
+    try {
+      this.dispatch(userId, msg);
+    } catch (e) {
+      this.error(userId, (e as Error).message);
+    }
+  }
+
+  private requireHost(userId: string) { if (userId !== this.hostId) throw new Error('Only the host can do that'); }
+  private handLive() { return !!this.hand && !this.hand.isComplete; }
+
+  private dispatch(userId: string, msg: ClientMessage) {
+    switch (msg.t) {
+      case 'ping': for (const c of this.conns.get(userId) ?? []) c.send({ t: 'pong' }); return;
+      case 'sit': return this.sit(userId, msg.seat);
+      case 'stand': return this.stand(userId);
+      case 'start': this.requireHost(userId); return this.start();
+      case 'deal':
+        this.requireHost(userId);
+        if (this.status !== 'running') throw new Error('Game is not running');
+        if (this.handLive()) throw new Error('A hand is in progress');
+        return this.dealHand();
+      case 'act': {
+        if (!this.hand) throw new Error('No hand in progress');
+        this.hand.act(userId, msg.action);
+        const s = this.seatOf(userId);
+        if (s) s.timeouts = 0;
+        return this.afterChange();
+      }
+      case 'discard': {
+        if (!this.hand) throw new Error('No hand in progress');
+        this.hand.discard(userId, msg.card);
+        return this.afterChange();
+      }
+      case 'pause': this.requireHost(userId); return this.pause();
+      case 'resume': this.requireHost(userId); return this.resume();
+      case 'end': this.requireHost(userId); return this.finish();
+      case 'rebuy': return this.rebuy(userId);
+      case 'sitOut': {
+        const s = this.seatOf(userId);
+        if (!s) throw new Error('You are not seated');
+        s.sittingOut = true; s.sitOutReason = 'self';
+        this.broadcast();
+        if (this.hand?.legalActions(userId)) this.autoAct(userId);
+        return;
+      }
+      case 'sitIn': {
+        const s = this.seatOf(userId);
+        if (!s) throw new Error('You are not seated');
+        s.sittingOut = false; s.sitOutReason = null; s.timeouts = 0;
+        this.broadcast();
+        if (this.status === 'running' && !this.handLive() && this.settings.autoDeal) this.scheduleDeal();
+        return;
+      }
+      case 'kick': this.requireHost(userId); return this.kick(msg.userId);
+      case 'moveSeat': this.requireHost(userId); return this.moveSeat(msg.userId, msg.seat);
+      case 'shuffleSeats':
+        this.requireHost(userId);
+        if (this.handLive() || this.status === 'running') throw new Error('Seats can be drawn before the game or while paused');
+        this.drawSeats();
+        this.seatsArranged = true;
+        this.persist(); this.broadcast();
+        return;
+      case 'settings': this.requireHost(userId); return this.updateSettings(msg.settings);
+    }
+  }
+
+  private sit(userId: string, seat?: number) {
+    if (this.seatOf(userId)) throw new Error('You already have a seat');
+    if (this.status === 'finished') throw new Error('This game is over');
+    if (this.settings.mode === 'tournament' && this.status !== 'lobby') throw new Error('The tournament has started; you can watch');
+    if (this.seats.length >= this.settings.maxSeats) throw new Error('The table is full');
+    const taken = new Set(this.seats.map((s) => s.seat));
+    let at = seat;
+    if (at === undefined || taken.has(at) || at < 0 || at >= this.settings.maxSeats) {
+      const free = Array.from({ length: this.settings.maxSeats }, (_, i) => i).filter((i) => !taken.has(i));
+      at = free[0];
+    }
+    this.seats.push({
+      seat: at, userId, name: this.names.get(userId) ?? 'Player', avatarUrl: null, stack: this.settings.startingStack, buyIns: 1,
+      sittingOut: false, sitOutReason: null, frozen: false, busted: false, finishPlace: null, timeouts: 0, leaving: false,
+    });
+    this.persist();
+    this.broadcast();
+    if (this.status === 'running' && !this.handLive() && this.settings.autoDeal) this.scheduleDeal();
+  }
+
+  private stand(userId: string) {
+    const s = this.seatOf(userId);
+    if (!s) return;
+    if (this.settings.mode === 'tournament' && this.status !== 'lobby' && !s.busted) {
+      throw new Error('Use Sit Out to step away; leaving a tournament forfeits your stack');
+    }
+    if (this.inHand(userId)) {
+      s.leaving = true;
+      if (this.hand!.legalActions(userId)) this.autoAct(userId);
+      this.broadcast();
+      return;
+    }
+    this.removeSeat(s);
+    this.persist();
+    this.broadcast();
+    if (userId === this.hostId) this.passHostNow();
+  }
+
+  private passHostNow() {
+    const next = this.seats.find((s) => this.isConnected(s.userId))?.userId;
+    if (next) { this.hostId = next; this.hooks.persist(this); this.broadcast(); }
+  }
+
+  private inHand(userId: string) {
+    return this.handLive() && this.hand!.players.some((p) => p.playerId === userId && !p.folded);
+  }
+
+  private removeSeat(s: SeatState) {
+    if (this.settings.mode === 'points' && this.status !== 'lobby') {
+      const prev = this.departed[s.userId]?.net ?? 0;
+      this.departed[s.userId] = { name: s.name, net: prev + s.stack - s.buyIns * this.settings.startingStack };
+    }
+    this.seats = this.seats.filter((x) => x !== s);
+  }
+
+  private kick(target: string) {
+    if (target === this.hostId) throw new Error('You cannot remove yourself');
+    this.kicked.add(target);
+    const s = this.seatOf(target);
+    if (s) {
+      if (this.inHand(target)) {
+        s.leaving = true; s.sittingOut = true; s.sitOutReason = 'self';
+        if (this.hand!.legalActions(target)) this.autoAct(target);
+      } else this.removeSeat(s);
+    }
+    for (const c of this.conns.get(target) ?? []) { c.send({ t: 'kicked' }); c.close(); }
+    this.conns.delete(target);
+    this.persist();
+    this.broadcast();
+  }
+
+  private moveSeat(userId: string, seat: number) {
+    if (this.handLive()) throw new Error('Wait for the hand to finish');
+    if (seat < 0 || seat >= this.settings.maxSeats) throw new Error('No such seat');
+    const s = this.seatOf(userId);
+    if (!s) throw new Error('That player is not seated');
+    const other = this.seats.find((x) => x.seat === seat);
+    if (other) other.seat = s.seat;
+    s.seat = seat;
+    this.seatsArranged = true;
+    this.persist();
+    this.broadcast();
+  }
+
+  /** Random seat draw (crypto RNG), spread around the table. */
+  private drawSeats() {
+    const n = this.seats.length, max = this.settings.maxSeats;
+    const spots = Array.from({ length: n }, (_, i) => Math.floor((i * max) / n));
+    const order = shuffle(this.seats.map((_, i) => String(i)), randomInt).map(Number);
+    order.forEach((seatIdx, k) => { this.seats[seatIdx].seat = spots[k]; });
+  }
+
+  private updateSettings(patch: Partial<RoomSettings>) {
+    const anytime: (keyof RoomSettings)[] = ['autoDeal', 'actionSeconds', 'absentPolicy', 'name'];
+    const keys = Object.keys(patch) as (keyof RoomSettings)[];
+    if (this.status !== 'lobby' && keys.some((k) => !anytime.includes(k))) throw new Error('Only timer, auto-deal, absent-player and name settings can change after the game starts');
+    const next = validateSettings({ ...this.settings, ...patch });
+    if (next.maxSeats < this.seats.length) throw new Error('More players are seated than that');
+    this.settings = next;
+    this.schedule = blindSchedule(next.smallBlind, next.bigBlind);
+    if (this.status === 'lobby') for (const s of this.seats) s.stack = next.startingStack;
+    this.persist();
+    this.broadcast();
+  }
+
+  private rebuy(userId: string) {
+    const s = this.seatOf(userId);
+    if (!s) throw new Error('You are not seated');
+    if (this.settings.mode !== 'points' || !this.settings.allowRebuys) throw new Error('Rebuys are off for this game');
+    if (this.inHand(userId)) throw new Error('Wait for the hand to finish');
+    if (s.stack > 0) throw new Error('You can rebuy when your stack runs out');
+    s.stack = this.settings.startingStack;
+    s.buyIns++;
+    s.busted = false;
+    this.persist();
+    this.broadcast();
+    if (this.status === 'running' && !this.handLive() && this.settings.autoDeal) this.scheduleDeal();
+  }
+
+  // ---------- game flow ----------
+
+  private start() {
+    if (this.status !== 'lobby') throw new Error('Already started');
+    if (this.seats.length < 2) throw new Error('Need at least two players seated');
+    if (!this.seatsArranged) this.drawSeats();
+    // Button draw: a random seated player starts on the button.
+    const seated = this.seats.map((s) => s.seat);
+    this.buttonSeat = seated[randomInt(seated.length)];
+    this.status = 'running';
+    if (this.settings.mode === 'tournament') {
+      this.level = 0;
+      this.levelEndsAt = Date.now() + this.settings.levelMinutes * 60_000;
+    }
+    this.hooks.persist(this);
+    this.dealHand(true);
+  }
+
+  private dealable(s: SeatState) {
+    if (s.frozen || s.leaving || s.busted || s.stack <= 0) return false;
+    // In a tournament, players who are away stay in and are blinded out (TDA). In Points they skip hands.
+    return this.settings.mode === 'tournament' ? true : !s.sittingOut;
+  }
+
+  private scheduleDeal() {
+    if (this.dealTimer || this.status !== 'running' || this.handLive()) return;
+    this.nextHandAt = Date.now() + config.betweenHandsMs;
+    this.dealTimer = setTimeout(() => {
+      this.dealTimer = null;
+      this.nextHandAt = null;
+      if (this.status === 'running' && !this.handLive()) this.dealHand();
+    }, config.betweenHandsMs);
+  }
+
+  private dealHand(firstHand = false): void {
+    if (this.dealTimer) { clearTimeout(this.dealTimer); this.dealTimer = null; this.nextHandAt = null; }
+    const players = this.seats.filter((s) => this.dealable(s)).sort((a, b) => a.seat - b.seat);
+    if (this.settings.mode === 'tournament' && this.seats.filter((s) => !s.busted).length <= 1) return this.finish();
+    if (players.length < 2) {
+      this.hand = null;
+      this.broadcast();
+      return; // waiting for players (rebuy, sit in, or join)
+    }
+    if (firstHand) {
+      if (!players.some((p) => p.seat === this.buttonSeat)) this.buttonSeat = players[0].seat;
+    } else {
+      this.buttonSeat = (players.find((p) => p.seat > this.buttonSeat) ?? players[0]).seat;
+    }
+    const b = this.blindsNow();
+    this.handNo++;
+    this.hand = new Hand({
+      handNo: this.handNo, gameType: this.settings.gameType, smallBlind: b.smallBlind, bigBlind: b.bigBlind,
+      buttonSeat: this.buttonSeat,
+      seats: players.map((p) => ({ seat: p.seat, playerId: p.userId, stack: p.stack })),
+      deck: shuffle(fullDeck(), randomInt),
+    });
+    this.afterChange();
+  }
+
+  private clearTurn() {
+    if (this.turnTimer) clearTimeout(this.turnTimer);
+    this.turnTimer = null;
+    this.actionDeadline = null;
+    this.discardDeadline = null;
+  }
+
+  private away(userId: string) {
+    const s = this.seatOf(userId);
+    return !s || s.sittingOut || s.leaving || s.frozen;
+  }
+
+  /** Runs after every change to the hand: sets the clock, plays for absent players, wraps up. */
+  private afterChange(): void {
+    this.clearTurn();
+    const h = this.hand;
+    if (!h) return this.broadcast();
+    if (h.isComplete) return this.handComplete();
+    const full = this.settings.actionSeconds * 1000;
+    // A player whose phone dropped keeps the seat but gets a short clock, so the table isn't held up.
+    const clock = (id: string) => (this.isConnected(id) ? full : Math.min(full, config.disconnectedActionMs));
+    if (h.phase === 'discard') {
+      const ms = Math.max(...h.pendingDiscards().map(clock));
+      const pending = h.pendingDiscards();
+      const awayIds = pending.filter((id) => this.away(id));
+      if (awayIds.length) {
+        for (const id of awayIds) h.discard(id, h.suggestDiscard(id));
+        return this.afterChange();
+      }
+      this.discardDeadline = Date.now() + ms;
+      this.turnTimer = setTimeout(() => {
+        this.turnTimer = null;
+        for (const id of h.pendingDiscards()) {
+          h.discard(id, h.suggestDiscard(id));
+          this.noteTimeout(id);
+        }
+        this.afterChange();
+      }, ms);
+      return this.broadcast();
+    }
+    const toAct = h.view(null).toAct!;
+    if (this.away(toAct)) {
+      // Play instantly for players who are away, after a short beat so the table can follow.
+      this.turnTimer = setTimeout(() => { this.turnTimer = null; this.autoAct(toAct); }, 700);
+      return this.broadcast();
+    }
+    const ms = clock(toAct);
+    this.actionDeadline = Date.now() + ms;
+    this.turnTimer = setTimeout(() => {
+      this.turnTimer = null;
+      this.noteTimeout(toAct);
+      this.autoAct(toAct);
+    }, ms);
+    this.broadcast();
+  }
+
+  private noteTimeout(userId: string) {
+    const s = this.seatOf(userId);
+    if (!s) return;
+    s.timeouts++;
+    if (s.timeouts >= 2 && !s.sittingOut) { s.sittingOut = true; s.sitOutReason = 'timeout'; }
+  }
+
+  /** Time ran out or the player is away: check if possible, otherwise fold. */
+  private autoAct(userId: string): void {
+    const h = this.hand;
+    const legal = h?.legalActions(userId);
+    if (!h || !legal) return;
+    try {
+      h.act(userId, { type: legal.canCheck ? 'check' : 'fold' });
+    } catch (e) { console.error('autoAct failed', e); }
+    this.afterChange();
+  }
+
+  private handComplete(): void {
+    const h = this.hand!;
+    const r = h.result!;
+    for (const s of this.seats) if (s.userId in r.finalStacks) s.stack = r.finalStacks[s.userId];
+    this.hooks.handDone(this, h.history());
+
+    if (this.settings.mode === 'tournament') {
+      // Players knocked out in the same hand: the one who started the hand with more chips finishes higher (TDA).
+      const out = this.seats.filter((s) => !s.busted && s.stack === 0)
+        .sort((a, b) => (h.players.find((p) => p.playerId === a.userId)?.startStack ?? 0) - (h.players.find((p) => p.playerId === b.userId)?.startStack ?? 0));
+      let remaining = this.seats.filter((s) => !s.busted).length;
+      for (const s of out) { s.busted = true; s.finishPlace = remaining--; }
+    }
+    for (const s of this.seats.filter((x) => x.leaving)) {
+      this.removeSeat(s);
+      if (s.userId === this.hostId) this.passHostNow();
+    }
+    // Move the button on for the next hand only after this one is recorded.
+    this.persist();
+
+    if (this.settings.mode === 'tournament' && this.seats.filter((s) => !s.busted).length <= 1) {
+      this.broadcast();
+      setTimeout(() => this.finish(), 3000);
+      return;
+    }
+    if (this.pausePending) {
+      this.pausePending = false;
+      this.doPause();
+      return;
+    }
+    this.broadcast();
+    if (this.settings.autoDeal) this.scheduleDeal();
+  }
+
+  private pause() {
+    if (this.status !== 'running') throw new Error('Game is not running');
+    if (this.handLive()) { this.pausePending = true; this.broadcast(); return; }
+    this.doPause();
+  }
+
+  private doPause() {
+    this.clearTurn();
+    if (this.dealTimer) { clearTimeout(this.dealTimer); this.dealTimer = null; this.nextHandAt = null; }
+    if (this.levelEndsAt) { this.rollLevel(); this.levelMsLeft = Math.max(0, this.levelEndsAt - Date.now()); this.levelEndsAt = null; }
+    this.status = 'paused';
+    this.hand = null;
+    this.hooks.persist(this);
+    this.broadcast();
+  }
+
+  private resume() {
+    if (this.status !== 'paused') throw new Error('Game is not paused');
+    for (const s of this.seats) {
+      if (this.isConnected(s.userId)) continue;
+      if (this.settings.absentPolicy === 'freeze') s.frozen = true;
+      else if (!s.sittingOut) { s.sittingOut = true; s.sitOutReason = 'absent'; }
+    }
+    if (this.settings.mode === 'tournament') {
+      this.levelEndsAt = Date.now() + (this.levelMsLeft ?? this.settings.levelMinutes * 60_000);
+      this.levelMsLeft = null;
+    }
+    this.status = 'running';
+    this.hooks.persist(this);
+    if (this.settings.autoDeal) this.scheduleDeal();
+    this.broadcast();
+  }
+
+  private finish() {
+    if (this.status === 'finished') return;
+    if (this.handLive()) throw new Error('Wait for the hand to finish, or pause first');
+    this.clearTurn();
+    if (this.dealTimer) { clearTimeout(this.dealTimer); this.dealTimer = null; this.nextHandAt = null; }
+    this.hand = null;
+    this.status = 'finished';
+    const results: { userId: string; net: number; place: number | null }[] = [];
+    if (this.settings.mode === 'tournament') {
+      const alive = this.seats.filter((s) => !s.busted).sort((a, b) => b.stack - a.stack);
+      let place = 1;
+      for (const s of alive) s.finishPlace = place++;
+      this.standings = this.seats.slice().sort((a, b) => (a.finishPlace ?? 99) - (b.finishPlace ?? 99))
+        .map((s) => ({ userId: s.userId, name: s.name, place: s.finishPlace ?? 0 }));
+      for (const s of this.seats) results.push({ userId: s.userId, net: 0, place: s.finishPlace });
+    } else {
+      const nets = new Map<string, { name: string; net: number }>();
+      for (const [id, d] of Object.entries(this.departed)) nets.set(id, { ...d });
+      for (const s of this.seats) {
+        const prev = nets.get(s.userId)?.net ?? 0;
+        nets.set(s.userId, { name: s.name, net: prev + s.stack - s.buyIns * this.settings.startingStack });
+      }
+      const sorted = [...nets.entries()].sort((a, b) => b[1].net - a[1].net);
+      this.standings = sorted.map(([userId, v], i) => ({ userId, name: `${v.name} (${v.net >= 0 ? '+' : ''}${v.net})`, place: i + 1 }));
+      for (const [i, [userId, v]] of sorted.entries()) results.push({ userId, net: v.net, place: i + 1 });
+    }
+    this.hooks.finished(this, results);
+    this.hooks.persist(this);
+    this.broadcast();
+  }
+
+  dispose() {
+    this.clearTurn();
+    if (this.dealTimer) clearTimeout(this.dealTimer);
+    if (this.hostTimer) clearTimeout(this.hostTimer);
+  }
+}
+
+export function validateSettings(s: RoomSettings): RoomSettings {
+  const int = (v: unknown, lo: number, hi: number, name: string) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < lo || n > hi) throw new Error(`${name} must be a whole number from ${lo} to ${hi}`);
+    return n;
+  };
+  if (!['NLHE', 'LHE', 'PINEAPPLE', 'CRAZY_PINEAPPLE'].includes(s.gameType)) throw new Error('Unknown game');
+  if (!['points', 'tournament'].includes(s.mode)) throw new Error('Unknown mode');
+  if (!['blindOut', 'freeze'].includes(s.absentPolicy)) throw new Error('Unknown absent-player rule');
+  const out: RoomSettings = {
+    name: String(s.name ?? 'Home Game').trim().slice(0, 40) || 'Home Game',
+    gameType: s.gameType,
+    mode: s.mode,
+    smallBlind: int(s.smallBlind, 1, 1_000_000, 'Small blind'),
+    bigBlind: int(s.bigBlind, 2, 2_000_000, 'Big blind'),
+    startingStack: int(s.startingStack, 10, 100_000_000, 'Starting chips'),
+    maxSeats: int(s.maxSeats, 2, 10, 'Seats'),
+    actionSeconds: int(s.actionSeconds, 10, 120, 'Action timer'),
+    absentPolicy: s.absentPolicy,
+    allowRebuys: !!s.allowRebuys,
+    levelMinutes: int(s.levelMinutes, 1, 120, 'Level length'),
+    autoDeal: s.autoDeal !== false,
+  };
+  if (out.bigBlind <= out.smallBlind) throw new Error('Big blind must be bigger than the small blind');
+  if (out.startingStack < out.bigBlind * 2) throw new Error('Starting chips must cover at least two big blinds');
+  return out;
+}
