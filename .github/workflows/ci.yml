@@ -83,8 +83,13 @@ jobs:
           python3 - <<'EOF' >> "$GITHUB_OUTPUT"
           import json, subprocess
           d = json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"]))["devices"]
-          ios = sorted([k for k in d if "iOS" in k], key=lambda k: [int(x) for x in k.split("iOS-")[-1].split("-")])
-          devs = d[ios[-1]]
+          import re, sys
+          # Runtime keys look like com.apple.CoreSimulator.SimRuntime.iOS-27-0; some images add suffixed variants.
+          ver = lambda k: tuple(int(x) for x in re.search(r"iOS-(\d+)-(\d+)", k).groups())
+          ios = sorted([k for k in d if re.search(r"iOS-\d+-\d+", k) and d[k]], key=ver)
+          devs = [x for k in ios if ver(k) == ver(ios[-1]) for x in d[k]]
+          print("runtimes:", ios, file=sys.stderr)
+          print("devices:", [x["name"] for x in devs], file=sys.stderr)
           def pick(prefs, base):
               for pref in prefs:
                   for x in devs:
