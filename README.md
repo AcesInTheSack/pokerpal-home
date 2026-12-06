@@ -146,6 +146,15 @@ stays out of the repo, and the build is uploaded to Play Console by hand, like T
 
 ## Backlog (not in 1.0)
 
+**Planned for 2.0: HORSE.** A mixed-game option that rotates through Hold'em (Limit), Omaha Hi-Lo
+(eight or better), Razz, Seven-Card Stud and Seven-Card Stud Hi-Lo (eight or better), switching games
+on a fixed schedule (for example every round or every few hands). The host can also pick any one of
+these games on its own. Needs: Omaha (four hole cards, use exactly two), hi-lo split pots with the
+eight-or-better qualifier, ace-to-five low hands for Razz, and stud dealing (antes, bring-in, up and
+down cards, seven-card stud table layout).
+
+Other ideas:
+
 Android / Google Play, Omaha, Seven-Card Stud, Five-Card Stud and other variants, custom card backs,
 a dealer character, a provably-fair shuffle fingerprint (commit-reveal), Pokerpal Coach integration
 and post-hand review, misuse safeguards.
