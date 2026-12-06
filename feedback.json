@@ -1,0 +1,29 @@
+[
+  {
+    "screenWidthInPoints": 440,
+    "appPlatform": "IOS",
+    "buildBundleId": "com.acesinthesack.pokerpalhomegame",
+    "timeZone": "America/Los_Angeles",
+    "devicePlatform": "IOS",
+    "deviceFamily": "IPHONE",
+    "locale": "en-US",
+    "diskBytesTotal": 255415898112,
+    "connectionType": "WIFI",
+    "diskBytesAvailable": 3321856000,
+    "createdDate": "2026-12-06T23:01:58.414Z",
+    "pairedAppleWatch": null,
+    "osVersion": "27.2.1",
+    "comment": "So it appears that when I start a game, it changes the layout to landscape and then the words get all blurry and",
+    "deviceModel": "iPhone17_2",
+    "batteryPercentage": 25,
+    "appUptimeInMilliseconds": null,
+    "screenHeightInPoints": 956,
+    "architecture": "arm64e",
+    "kind": "betaFeedbackScreenshotSubmissions",
+    "id": "AIcUvzY_4TPFlh_OQBmuRY8",
+    "build": "1",
+    "screenshotFiles": [
+      "AIcUvzY_4TPFlh_OQBmuRY8-0.png"
+    ]
+  }
+]
