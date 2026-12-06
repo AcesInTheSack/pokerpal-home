@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { DEFAULT_SETTINGS, type GameMode, type GameType, type RoomSettings } from '@pokerpal/engine';
 import { api } from '../src/api';
 import { Button, ErrorText, Field, Segmented, s as ui } from '../src/components/ui';
 import { C } from '../src/theme';
+import { BlindSchedule, blindSummary } from '../src/components/BlindSchedule';
 
 const BLINDS: [number, number][] = [[1, 2], [5, 10], [10, 20], [25, 50], [50, 100]];
 
@@ -14,6 +15,7 @@ export default function Host() {
   const [crews, setCrews] = useState<{ id: string; name: string }[]>([]);
   const [crewId, setCrewId] = useState<string>('');
   const [busy, setBusy] = useState(false);
+  const [showLevels, setShowLevels] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof RoomSettings>(k: K, v: RoomSettings[K]) => setSt((p) => ({ ...p, [k]: v }));
 
@@ -50,8 +52,15 @@ export default function Host() {
       <Segmented<number> label="Seats" value={st.maxSeats} onChange={(v) => set('maxSeats', v)}
         options={[2, 4, 6, 8, 9, 10].map((v) => ({ value: v, label: String(v) }))} />
       {st.mode === 'tournament' ? (
+        <>
         <Segmented<number> label="Blind level length" value={st.levelMinutes} onChange={(v) => set('levelMinutes', v)}
           options={[5, 10, 15, 20, 30].map((v) => ({ value: v, label: `${v} min` }))} />
+        <Pressable onPress={() => setShowLevels((v) => !v)} style={{ marginTop: -6, marginBottom: 12 }} accessibilityRole="button">
+          <Text style={{ color: C.mute }}>{blindSummary(st.smallBlind, st.bigBlind, st.levelMinutes)}</Text>
+          <Text style={{ color: C.gold, fontWeight: '700', marginTop: 4 }}>{showLevels ? 'Hide blind schedule' : 'See full blind schedule'}</Text>
+        </Pressable>
+        {showLevels && <View style={{ marginBottom: 14 }}><BlindSchedule smallBlind={st.smallBlind} bigBlind={st.bigBlind} levelMinutes={st.levelMinutes} /></View>}
+        </>
       ) : (
         <Row label="Allow rebuys" value={st.allowRebuys} onChange={(v) => set('allowRebuys', v)} />
       )}

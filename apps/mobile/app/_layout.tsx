@@ -29,11 +29,14 @@ function Gate() {
       screenOptions={{
         headerStyle: { backgroundColor: C.bg }, headerTintColor: C.ink, headerTitleStyle: { fontWeight: '800' },
         contentStyle: { backgroundColor: C.bg }, headerShadowVisible: false,
+        // Menus stay upright; only the table turns sideways. The native stack rotates each screen
+        // itself, which avoids the stretched, blurry frame that a manual orientation lock left behind.
+        orientation: 'portrait_up',
       }}
     >
       <Stack.Screen name="index" options={{ title: 'Pokerpal Home Game', headerShown: false }} />
       <Stack.Screen name="sign-in" options={{ headerShown: false }} />
-      <Stack.Screen name="table/[code]" options={{ headerShown: false, gestureEnabled: false }} />
+      <Stack.Screen name="table/[code]" options={{ headerShown: false, gestureEnabled: false, orientation: 'landscape', animation: 'fade' }} />
       <Stack.Screen name="host" options={{ title: 'Host a game' }} />
       <Stack.Screen name="join/index" options={{ title: 'Join a game' }} />
       <Stack.Screen name="join/[code]" options={{ title: 'Join' }} />
@@ -43,7 +46,7 @@ function Gate() {
       <Stack.Screen name="crews/[id]" options={{ title: 'Crew' }} />
       <Stack.Screen name="crew/[code]" options={{ title: 'Join crew' }} />
       <Stack.Screen name="settings" options={{ title: 'Account' }} />
-      <Stack.Screen name="demo/[screen]" options={{ headerShown: false }} />
+      <Stack.Screen name="demo/[screen]" options={{ headerShown: false, orientation: 'landscape', animation: 'none' }} />
     </Stack>
   );
 }

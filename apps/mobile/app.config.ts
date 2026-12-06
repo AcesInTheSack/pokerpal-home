@@ -47,7 +47,6 @@ const config: ExpoConfig = {
     'expo-router',
     'expo-secure-store',
     'expo-apple-authentication',
-    'expo-screen-orientation',
     ['@react-native-google-signin/google-signin', { iosUrlScheme: googleScheme }],
     '@livekit/react-native-expo-plugin',
     '@config-plugins/react-native-webrtc',

@@ -10,24 +10,27 @@ const stacks = [1840, 960, 2210, 450, 1200, 0, 1530, 870];
 export function demoRoom(kind: string): RoomView {
   const now = Date.now();
   const lobby = kind === 'lobby';
+  const tourney = kind === 'showdown' || kind === 'blinds';
   const seats = names.slice(0, lobby ? 5 : 8).map((n, i) => ({
     seat: i, userId: 'u' + i, name: n, avatarUrl: null, stack: lobby ? 1000 : stacks[i], connected: true,
     sittingOut: false, frozen: false, busted: false, buyIns: 1, finishPlace: null,
   }));
   const settings = {
-    name: 'Friday Night', gameType: kind === 'pineapple' ? 'PINEAPPLE' : 'NLHE', mode: 'points', smallBlind: 10, bigBlind: 20,
+    name: 'Friday Night', gameType: kind === 'pineapple' ? 'PINEAPPLE' : 'NLHE', mode: tourney ? 'tournament' : 'points', smallBlind: 10, bigBlind: 20,
     startingStack: 1000, maxSeats: 8, actionSeconds: 30, absentPolicy: 'blindOut', allowRebuys: true, levelMinutes: 15, autoDeal: true,
   } as RoomView['settings'];
   const base = {
     id: 'demo', code: 'K7QX2M', hostId: lobby ? 'u0' : 'u2', settings, pausePending: false, seats, watchers: [], handNo: 14,
     actionDeadline: null, discardDeadline: null, nextHandAt: null,
-    blinds: { smallBlind: 10, bigBlind: 20, level: 1, msLeftInLevel: null, next: null }, standings: null,
+    blinds: tourney
+      ? { smallBlind: 15, bigBlind: 30, level: 2, msLeftInLevel: 462_000, next: { level: 3, smallBlind: 20, bigBlind: 40 } }
+      : { smallBlind: 10, bigBlind: 20, level: 1, msLeftInLevel: null, next: null }, standings: null,
     you: { userId: 'u0', seat: 0, isHost: lobby }, crewId: null,
   };
   if (lobby) return { ...base, status: 'lobby', hand: null };
 
   const folded = [false, true, false, true, false, false, false, true];
-  const showdown = kind === 'showdown';
+  const showdown = kind === 'showdown' || kind === 'blinds';
   const pineapple = kind === 'pineapple';
   const players = seats.map((s, i) => ({
     seat: s.seat, playerId: s.userId, stack: s.stack,

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SMS from 'expo-sms';
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +10,7 @@ import { VideoProvider, useVideo } from '../../src/video';
 import { TableView } from '../../src/components/TableView';
 import { ActionPanel } from '../../src/components/ActionPanel';
 import { Button, Loading } from '../../src/components/ui';
+import { BlindSchedule } from '../../src/components/BlindSchedule';
 import { api } from '../../src/api';
 import { LINK_HOST } from '../../src/config';
 import { C, chips } from '../../src/theme';
@@ -22,9 +22,7 @@ export default function TableScreen() {
   const [blocked, setBlocked] = useState<string[]>([]);
 
   useEffect(() => {
-    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
     api<{ userId: string }[]>('/blocks').then((b) => setBlocked(b.map((x) => x.userId))).catch(() => {});
-    return () => { ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {}); };
   }, []);
 
   useEffect(() => {
@@ -44,9 +42,9 @@ export default function TableScreen() {
   );
 }
 
-export function Table({ room, receivedAt, send, error, reconnecting, blocked, setBlocked }: {
+export function Table({ room, receivedAt, send, error, reconnecting, blocked, setBlocked, initialBlindsOpen = false }: {
   room: RoomView; receivedAt: number; send: ReturnType<typeof useTable>['send']; error: string | null; reconnecting: boolean;
-  blocked: string[]; setBlocked(b: string[]): void;
+  blocked: string[]; setBlocked(b: string[]): void; initialBlindsOpen?: boolean;
 }) {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
@@ -54,6 +52,7 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
   const now = useNow();
   const video = useVideo();
   const [menu, setMenu] = useState(false);
+  const [blindsOpen, setBlindsOpen] = useState(initialBlindsOpen);
   const [player, setPlayer] = useState<SeatView | null>(null);
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const isHost = room.you.isHost;
@@ -88,8 +87,10 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
   };
 
   const b = room.blinds;
-  const clock = b.msLeftInLevel !== null && room.settings.mode === 'tournament'
-    ? ` · L${b.level} ${fmt(room.status === 'running' ? b.msLeftInLevel - (now - receivedAt) : b.msLeftInLevel)}`
+  const tourney = room.settings.mode === 'tournament';
+  const msLeft = b.msLeftInLevel === null ? null : room.status === 'running' ? b.msLeftInLevel - (now - receivedAt) : b.msLeftInLevel;
+  const clock = tourney && msLeft !== null
+    ? ` · Level ${b.level} · ${fmt(msLeft)}${b.next ? ` → ${chips(b.next.smallBlind)}/${chips(b.next.bigBlind)}` : ''}`
     : '';
 
   return (
@@ -98,7 +99,9 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
       <View style={st.top}>
         <Pressable onPress={() => setMenu(true)} style={st.iconBtn} accessibilityLabel="Game menu"><Text style={st.icon}>☰</Text></Pressable>
         <Text style={st.title} numberOfLines={1}>{room.settings.name} · {room.code}</Text>
-        <Text style={st.blinds}>{GAME_NAMES[room.settings.gameType]} · {chips(b.smallBlind)}/{chips(b.bigBlind)}{clock}</Text>
+        <Pressable onPress={() => setBlindsOpen(true)} accessibilityRole="button" accessibilityLabel="Blind schedule" hitSlop={8}>
+          <Text style={st.blinds}>{GAME_NAMES[room.settings.gameType]} · {chips(b.smallBlind)}/{chips(b.bigBlind)}{clock}{tourney ? ' ⓘ' : ''}</Text>
+        </Pressable>
         <View style={{ flex: 1 }} />
         {video.status && <Text style={st.videoStatus}>{video.status}</Text>}
         {video.available && me && (
@@ -125,6 +128,11 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
         {room.status === 'lobby' && (
           <View style={st.lobbyBox}>
             <Text style={st.lobbyText}>{room.seats.length} seated · tap a seat to sit</Text>
+            {tourney && (
+              <Pressable onPress={() => setBlindsOpen(true)} accessibilityRole="button">
+                <Text style={[st.lobbyText, { color: C.gold }]}>Blinds up every {room.settings.levelMinutes} min · see schedule</Text>
+              </Pressable>
+            )}
             <Button small title="Invite friends" kind="secondary" onPress={invite} />
             {isHost && <Button small title="Draw seats" kind="ghost" onPress={() => send({ t: 'shuffleSeats' })} />}
             {isHost && <Button small title={`Deal (${room.seats.length})`} onPress={() => send({ t: 'start' })} disabled={room.seats.length < 2} />}
@@ -151,8 +159,9 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
       {room.status === 'paused' && <PausedOverlay room={room} onResume={() => send({ t: 'resume' })} onHome={() => router.replace('/')} onEnd={() => confirmEnd(() => send({ t: 'end' }))} />}
       {room.status === 'finished' && <FinishedOverlay room={room} onHome={() => router.replace('/')} />}
 
+      <BlindsSheet visible={blindsOpen} room={room} msLeft={msLeft} onClose={() => setBlindsOpen(false)} />
       <GameMenu
-        visible={menu} room={room} onClose={() => setMenu(false)} send={send} invite={invite}
+        visible={menu} room={room} onClose={() => setMenu(false)} send={send} invite={invite} onBlinds={() => setBlindsOpen(true)}
         onLeave={() => { setMenu(false); router.replace('/'); }}
       />
       <PlayerMenu
@@ -169,8 +178,39 @@ const confirmEnd = (go: () => void) => Alert.alert('End the game?', 'Final resul
   { text: 'Keep playing', style: 'cancel' }, { text: 'End game', style: 'destructive', onPress: go },
 ]);
 
-function GameMenu({ visible, room, onClose, send, invite, onLeave }: {
-  visible: boolean; room: RoomView; onClose(): void; send: ReturnType<typeof useTable>['send']; invite(): void; onLeave(): void;
+/** Blind structure: how often blinds go up, the current level and what comes next. */
+function BlindsSheet({ visible, room, msLeft, onClose }: { visible: boolean; room: RoomView; msLeft: number | null; onClose(): void }) {
+  const s = room.settings;
+  const b = room.blinds;
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['landscape', 'portrait']}>
+      <Pressable style={st.scrim} onPress={onClose}>
+        <View style={st.sheet}>
+          <Text style={st.sheetTitle}>Blind schedule</Text>
+          {s.mode === 'tournament' ? (
+            <>
+              <Text style={st.sheetSub}>
+                Blinds go up every {s.levelMinutes} minutes. Now on level {b.level} ({chips(b.smallBlind)}/{chips(b.bigBlind)})
+                {msLeft !== null && b.next ? `; ${chips(b.next.smallBlind)}/${chips(b.next.bigBlind)} in ${fmt(msLeft)}` : ''}
+                {room.status === 'paused' ? '. The clock is stopped while the game is paused.' : '.'}
+                {' '}A new level starts with the next hand dealt.
+              </Text>
+              <ScrollView style={{ maxHeight: 260 }}>
+                <BlindSchedule smallBlind={s.smallBlind} bigBlind={s.bigBlind} levelMinutes={s.levelMinutes} currentLevel={room.status === 'lobby' ? undefined : b.level} />
+              </ScrollView>
+            </>
+          ) : (
+            <Text style={st.sheetSub}>This is a points game, so the blinds stay at {chips(b.smallBlind)}/{chips(b.bigBlind)} all game. Rising blinds are for tournaments.</Text>
+          )}
+          <Button small title="Close" kind="secondary" onPress={onClose} />
+        </View>
+      </Pressable>
+    </Modal>
+  );
+}
+
+function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds }: {
+  visible: boolean; room: RoomView; onClose(): void; send: ReturnType<typeof useTable>['send']; invite(): void; onLeave(): void; onBlinds(): void;
 }) {
   const isHost = room.you.isHost;
   const me = room.seats.find((s) => s.userId === room.you.userId);
@@ -190,6 +230,7 @@ function GameMenu({ visible, room, onClose, send, invite, onLeave }: {
               {GAME_NAMES[s.gameType]} · {s.mode === 'tournament' ? `Tournament, ${s.levelMinutes}-min levels` : `Points${s.allowRebuys ? ', rebuys on' : ''}`} · {s.actionSeconds}s timer · Absent on resume: {s.absentPolicy === 'freeze' ? 'freeze' : 'blind out'}
             </Text>
             {item('Invite friends', invite)}
+            {item(s.mode === 'tournament' ? `Blind schedule (every ${s.levelMinutes} min)` : 'Blinds', onBlinds)}
             {me && !me.sittingOut && room.status !== 'finished' && item('Sit out', () => send({ t: 'sitOut' }))}
             {me?.sittingOut && item("I'm back", () => send({ t: 'sitIn' }))}
             {isHost && room.status === 'running' && item(room.pausePending ? 'Pausing after this hand…' : 'Pause and save game', () => send({ t: 'pause' }))}
