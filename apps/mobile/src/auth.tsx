@@ -35,7 +35,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      const saved = await SecureStore.getItemAsync(KEY);
+      // If the keychain can't be read (e.g. an unsigned simulator build), start signed out instead of hanging.
+      const saved = await SecureStore.getItemAsync(KEY).catch(() => null);
       if (saved) {
         setToken(saved);
         try {

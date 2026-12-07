@@ -15,25 +15,27 @@ function Gate() {
   const { ready, user } = useAuth();
   const segments = useSegments();
   const router = useRouter();
-  const demoChecked = useRef(false);
+  // Screenshot builds only: CI launches with `-demoScreen <name>`, which iOS puts in user defaults
+  // (a deep link would stop at iOS's "Open in…?" prompt). Sample tables need no sign-in.
+  const demoScreen = useRef<string | null>(DEMO && Platform.OS === 'ios' ? (Settings.get('demoScreen') as string | null) ?? null : null);
+  const demoMode = useRef(demoScreen.current !== null).current;
   useEffect(() => {
-    if (!ready) return;
-    // Screenshot builds only: CI launches with `-demoScreen <name>`, which iOS puts in user defaults
-    // (a deep link would stop at iOS's "Open in…?" prompt).
-    if (DEMO && !demoChecked.current && Platform.OS === 'ios') {
-      demoChecked.current = true;
-      const screen = Settings.get('demoScreen');
-      if (typeof screen === 'string' && screen) { router.replace(`/demo/${screen}`); return; }
+    if (demoScreen.current) {
+      const screen = demoScreen.current;
+      demoScreen.current = null;
+      router.replace(`/demo/${screen}`);
+      return;
     }
-    if (segments[0] === 'demo') return; // screenshot-only sample tables
+    if (!ready) return;
+    if (segments[0] === 'demo' || demoMode) return; // screenshot-only sample tables
     const onSignIn = segments[0] === 'sign-in';
     if (!user && !onSignIn) {
       // Keep where an invite link was heading, so signing in drops you straight into the game.
       const next = '/' + segments.join('/');
       router.replace({ pathname: '/sign-in', params: next !== '/' ? { next } : {} });
     } else if (user && onSignIn) router.replace('/');
-  }, [ready, user, segments, router]);
-  if (!ready) return <Loading />;
+  }, [ready, user, segments, router, demoMode]);
+  if (!ready && !demoMode && !(DEMO && segments[0] === 'demo')) return <Loading />;
   return (
     <Stack
       screenOptions={{
