@@ -226,7 +226,7 @@ export class Room {
       const hp = handView?.players.find((p) => p.playerId === s.userId);
       return {
         seat: s.seat, userId: s.userId, name: s.name, avatarUrl: s.avatarUrl,
-        stack: hp ? hp.stack : s.stack,
+        stack: hp && !this.hand!.isComplete ? hp.stack : s.stack, // after the hand, rebuys show at once
         connected: !!s.bot || this.isConnected(s.userId), isBot: !!s.bot, botStyle: s.bot ?? null, sittingOut: s.sittingOut, frozen: s.frozen, busted: s.busted,
         buyIns: s.buyIns, finishPlace: s.finishPlace,
       };
