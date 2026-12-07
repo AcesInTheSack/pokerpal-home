@@ -1,7 +1,8 @@
 name: TestFlight feedback
 
 # Run from the Actions tab. Downloads TestFlight tester feedback (comments and screenshots,
-# without tester emails) and saves it to the `feedback` branch of this private repo.
+# without tester emails). The repo is public, so it is printed to the log only and never
+# saved to a branch; screenshots are kept only while the repo is private.
 on:
   workflow_dispatch:
 
@@ -27,7 +28,8 @@ jobs:
           pip install --quiet pyjwt cryptography
           python3 scripts/feedback.py
           rm -f "$KEY_PATH"
-      - name: Publish to the feedback branch
+      - name: Publish to the feedback branch (private repos only)
+        if: github.event.repository.private
         run: |
           cd "$OUT_DIR"
           git init -q -b feedback
