@@ -50,6 +50,9 @@ jobs:
     timeout-minutes: 90
     env:
       BUNDLE_ID: com.acesinthesack.pokerpalhomegame
+      # Sample tables for screenshots; TestFlight builds leave this off. Job-wide because the
+      # app config is read again when xcodebuild bundles the JavaScript, not only at prebuild.
+      EXPO_PUBLIC_DEMO: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -67,8 +70,6 @@ jobs:
 
       - name: Generate the Xcode project (Expo prebuild)
         working-directory: apps/mobile
-        env:
-          EXPO_PUBLIC_DEMO: "1"   # sample tables for screenshots; TestFlight builds leave this off
         run: |
           npx expo prebuild --platform ios --clean
           WS=$(ls -d ios/*.xcworkspace | head -1)
