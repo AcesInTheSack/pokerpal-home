@@ -71,7 +71,7 @@ export type BotStyle = 'aggressive' | 'cautious' | 'loose';
 export const BOT_STYLES: Record<BotStyle, { label: string; blurb: string }> = {
   aggressive: { label: 'Aggressive', blurb: 'Bets and raises big, bluffs often, shoves all in.' },
   cautious: { label: 'Cautious', blurb: 'Plays few hands, bets only when the math says so.' },
-  loose: { label: 'Plays everything', blurb: 'Gets in nearly every pot and calls a lot.' },
+  loose: { label: 'Plays everything', blurb: 'Plays almost every hand and calls a lot, rarely raises.' },
 };
 
 interface Profile {
@@ -89,7 +89,7 @@ interface Profile {
 
 const PROFILES: Record<BotStyle, Profile> = {
   cautious: { raiseChen: 10, callChen: 8, limpChen: 7, maxCallBB: 4, raiseFreq: 0.8, valueEq: 0.75, thinEq: 0.62, callEdge: 0.1, bluff: 0.02, size: 0.6, shove: 0 },
-  aggressive: { raiseChen: 6, callChen: 4, limpChen: 2, maxCallBB: 25, raiseFreq: 0.85, valueEq: 0.5, thinEq: 0.38, callEdge: -0.05, bluff: 0.35, size: 1, shove: 0.15 },
+  aggressive: { raiseChen: 4, callChen: 3, limpChen: 1, maxCallBB: 30, raiseFreq: 0.9, valueEq: 0.5, thinEq: 0.38, callEdge: -0.05, bluff: 0.35, size: 1, shove: 0.15 },
   loose: { raiseChen: 12, callChen: 2, limpChen: -5, maxCallBB: 12, raiseFreq: 0.5, valueEq: 0.85, thinEq: 0.75, callEdge: -0.12, bluff: 0.03, size: 0.5, shove: 0 },
 };
 
@@ -134,12 +134,16 @@ export function botAction(view: HandView, legal: LegalActions, style: BotStyle =
   return passive();
 }
 
-const BOT_NAMES = ['Ace', 'Lucky', 'Maverick', 'Rio', 'Dusty', 'Sky', 'Jinx', 'Tex', 'Nova', 'Bandit', 'Pepper', 'Ziggy'];
+const BOT_NAMES: Record<BotStyle, string[]> = {
+  aggressive: ['Maverick', 'Blaze', 'Tex', 'Jinx', 'Bandit', 'Rocket'],
+  cautious: ['Doc', 'Sage', 'Ivy', 'Professor', 'Grace', 'Owl'],
+  loose: ['Lucky', 'Rio', 'Ziggy', 'Dusty', 'Pepper', 'Sunny'],
+};
 
-/** A friendly bot name not already used at the table. */
-export function botName(taken: string[]): string {
-  const free = BOT_NAMES.filter((n) => !taken.includes(n));
-  return free[0] ?? `Bot ${taken.length + 1}`;
+/** A friendly bot name that hints at its style and isn't already used at the table. */
+export function botName(taken: string[], style: BotStyle = 'cautious'): string {
+  const free = BOT_NAMES[style].filter((n) => !taken.includes(n));
+  return free[0] ?? `${BOT_STYLES[style].label} bot ${taken.length + 1}`;
 }
 
 export const isBotId = (id: string) => id.startsWith('bot:');

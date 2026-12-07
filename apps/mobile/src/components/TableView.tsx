@@ -25,6 +25,12 @@ interface Props {
 }
 
 const BOARD_LABELS = ['Flop', 'Flop', 'Flop', 'Turn', 'River'];
+/** Little badge on a bot's picture so you can tell how it plays. */
+const STYLE_TAG = {
+  aggressive: { text: 'AGGRO', color: '#b3261e' },
+  cautious: { text: 'TIGHT', color: '#2f5f9e' },
+  loose: { text: 'LOOSE', color: '#2f7d55' },
+} as const;
 const GAP = 8;
 
 export function TableView({ room, width: W, height: H, now, blocked, onSeatPress, onDiscard, moveFrom }: Props) {
@@ -180,6 +186,11 @@ function SeatTile({ seat, w, h, occ, room, now, blocked, winners, winCards, move
           {blocked.includes(occ.userId) ? <View style={[st.fill, { backgroundColor: '#222' }]} /> : <SeatVideo userId={occ.userId} name={occ.name} isMe={false} isBot={occ.isBot} style={st.fill} />}
         </View>
         {hand && hand.buttonSeat === seat && <View style={st.dealer}><Text style={st.dealerText}>D</Text></View>}
+        {occ.isBot && occ.botStyle && (
+          <View style={[st.styleTag, { backgroundColor: STYLE_TAG[occ.botStyle].color }]}>
+            <Text style={st.styleTagText}>{STYLE_TAG[occ.botStyle].text}</Text>
+          </View>
+        )}
       </View>
       <Text numberOfLines={1} style={st.name}>{occ.userId === room.hostId ? '★ ' : ''}{occ.name}</Text>
       <View style={st.stackRow}>
@@ -266,6 +277,8 @@ const st = StyleSheet.create({
   empty: { borderRadius: 14, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.3)', borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.2)' },
   emptyText: { color: C.ink, fontWeight: '700', fontSize: 13 },
   dealer: { position: 'absolute', top: -2, right: -16, width: 20, height: 20, borderRadius: 10, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#999' },
+  styleTag: { position: 'absolute', bottom: -6, alignSelf: 'center', borderRadius: 6, paddingHorizontal: 4, paddingVertical: 1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.6)' },
+  styleTagText: { color: '#fff', fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
   dealerText: { fontWeight: '900', fontSize: 11, color: '#111' },
   bet: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 },
   chip: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.red, borderWidth: 2.5, borderColor: '#fff', marginRight: 4 },

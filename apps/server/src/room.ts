@@ -380,7 +380,7 @@ export class Room {
     let n = 1;
     while (this.seats.some((s) => s.userId === `bot:${n}`) || this.departed[`bot:${n}`]) n++;
     this.seats.push({
-      seat: at, userId: `bot:${n}`, name: botName(this.seats.map((s) => s.name)), avatarUrl: null,
+      seat: at, userId: `bot:${n}`, name: botName(this.seats.map((s) => s.name), style), avatarUrl: null,
       stack: this.settings.startingStack, buyIns: 1, bot: style,
       sittingOut: false, sitOutReason: null, frozen: false, busted: false, finishPlace: null, timeouts: 0, leaving: false,
     });

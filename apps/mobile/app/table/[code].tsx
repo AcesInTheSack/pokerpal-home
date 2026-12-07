@@ -3,6 +3,7 @@ import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as SMS from 'expo-sms';
 import * as Clipboard from 'expo-clipboard';
+import { captureScreen } from 'react-native-view-shot';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BOT_STYLES, GAME_NAMES, type BotStyle, type RoomView, type SeatView } from '@pokerpal/engine';
 import { useNow, useTable } from '../../src/useTable';
@@ -64,6 +65,16 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
   const W = width - insets.left - insets.right;
   const H = height - insets.top - insets.bottom - TOP_H - DOCK_H;
 
+  // Screenshot of the table (say, a royal flush) straight to the share sheet: save, text, post.
+  const snap = useCallback(async () => {
+    try {
+      const uri = await captureScreen({ format: 'jpg', quality: 0.9 });
+      await Share.share({ url: uri, message: `Pokerpal Home Game · ${room.settings.name}` });
+    } catch {
+      Alert.alert("Couldn't take the screenshot", 'You can still use the side and volume-up buttons.');
+    }
+  }, [room.settings.name]);
+
   const invite = useCallback(async () => {
     const link = `https://${LINK_HOST}/join/${room.code}`;
     const s = room.settings;
@@ -123,6 +134,7 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
         <View style={st.topRow}>
           <Pressable onPress={() => setMenu(true)} style={st.iconBtn} accessibilityLabel="Game menu"><Text style={st.icon}>☰</Text></Pressable>
           <Text style={st.title} numberOfLines={1}>{room.settings.name} · {room.code}</Text>
+          <Pressable onPress={snap} style={st.iconBtn} accessibilityLabel="Take a screenshot"><Text style={st.icon}>📸</Text></Pressable>
           {video.status && <Text style={st.videoStatus}>{video.status}</Text>}
           {video.available && me && (
             <>
