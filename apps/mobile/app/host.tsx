@@ -50,7 +50,7 @@ export default function Host() {
       <Segmented<number> label="Starting chips" value={st.startingStack} onChange={(v) => set('startingStack', v)}
         options={[500, 1000, 2000, 5000, 10000].map((v) => ({ value: v, label: v.toLocaleString() }))} />
       <Segmented<number> label="Seats" value={st.maxSeats} onChange={(v) => set('maxSeats', v)}
-        options={[2, 4, 6, 8, 9, 10].map((v) => ({ value: v, label: String(v) }))} />
+        options={[2, 4, 6, 8, 9].map((v) => ({ value: v, label: String(v) }))} />
       {st.mode === 'tournament' ? (
         <>
         <Segmented<number> label="Blind level length" value={st.levelMinutes} onChange={(v) => set('levelMinutes', v)}

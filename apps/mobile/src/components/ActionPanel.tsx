@@ -39,6 +39,11 @@ export function ActionPanel({ hand, legal, onAct }: { hand: HandView; legal: Leg
           </View>
         </>
       )}
+      <View style={st.buttons}>
+      {!legal.canCheck && <Btn label="Fold" color="#5b6b62" onPress={() => act({ type: 'fold' })} />}
+      {legal.canCheck
+        ? <Btn label="Check" color="#2f7d55" onPress={() => act({ type: 'check' })} />
+        : <Btn label={legal.callAmount >= me.stack ? `All in ${chips(legal.callAmount)}` : `Call ${chips(legal.callAmount)}`} color="#2f7d55" onPress={() => act({ type: 'call' })} />}
       {aggressive && (
         <Btn
           label={allIn ? `All in ${chips(legal.maxTo)}` : `${legal.canBet ? 'Bet' : 'Raise to'} ${chips(legal.isLimit ? legal.minTo : to)}`}
@@ -46,10 +51,7 @@ export function ActionPanel({ hand, legal, onAct }: { hand: HandView; legal: Leg
           onPress={() => act(allIn ? { type: 'allin' } : { type: legal.canBet ? 'bet' : 'raise', to: legal.isLimit ? legal.minTo : to })}
         />
       )}
-      {legal.canCheck
-        ? <Btn label="Check" color="#2f7d55" onPress={() => act({ type: 'check' })} />
-        : <Btn label={legal.callAmount >= me.stack ? `All in ${chips(legal.callAmount)}` : `Call ${chips(legal.callAmount)}`} color="#2f7d55" onPress={() => act({ type: 'call' })} />}
-      {!legal.canCheck && <Btn label="Fold" color="#5b6b62" onPress={() => act({ type: 'fold' })} />}
+      </View>
     </View>
   );
 }
@@ -61,14 +63,15 @@ const Btn = ({ label, color, onPress }: { label: string; color: string; onPress(
 );
 
 const st = StyleSheet.create({
-  wrap: { width: 184, backgroundColor: 'rgba(5,25,16,0.88)', borderRadius: 16, padding: 8, borderWidth: 1, borderColor: C.line },
+  wrap: { backgroundColor: 'rgba(5,25,16,0.88)', borderRadius: 16, padding: 8, borderWidth: 1, borderColor: C.line },
+  buttons: { flexDirection: 'row', gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3, marginVertical: 3 },
-  preset: { flex: 1, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: C.line, alignItems: 'center' },
+  preset: { flex: 1, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: C.line, alignItems: 'center' },
   presetOn: { backgroundColor: C.gold, borderColor: C.gold },
   presetText: { color: C.ink, fontWeight: '700', fontSize: 12 },
-  adj: { width: 38, height: 34, borderRadius: 8, backgroundColor: C.panel, alignItems: 'center', justifyContent: 'center' },
+  adj: { width: 52, height: 34, borderRadius: 8, backgroundColor: C.panel, alignItems: 'center', justifyContent: 'center' },
   adjText: { color: C.ink, fontSize: 20, fontWeight: '800' },
   amount: { color: C.ink, fontWeight: '800', fontSize: 17, flex: 1, textAlign: 'center' },
-  btn: { paddingVertical: 12, paddingHorizontal: 10, borderRadius: 12, alignItems: 'center', marginTop: 6 },
+  btn: { flex: 1, paddingVertical: 13, paddingHorizontal: 8, borderRadius: 12, alignItems: 'center', marginTop: 6 },
   btnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
 });

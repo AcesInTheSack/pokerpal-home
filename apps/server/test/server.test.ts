@@ -13,6 +13,7 @@ process.env.DB_PATH = join(mkdtempSync(join(tmpdir(), 'pp-')), 'test.db');
 process.env.BETWEEN_HANDS_MS = '50';
 process.env.HOST_GRACE_SECONDS = '1';
 process.env.DISCONNECTED_ACTION_MS = '300';
+process.env.BOT_THINK_MS = '5';
 
 let server: Server, base = '', wsBase = '';
 before(async () => {
@@ -147,7 +148,7 @@ test('tournament: rising blinds, eliminations, standings; host handoff; kick', a
   await api('/crews/join', users[1].token, 'POST', { inviteCode: info.inviteCode });
   assert.equal((await api('/crews/' + crew.id, users[1].token)).members.length, 2);
 
-  const game = await api('/games', users[0].token, 'POST', { crewId: crew.id, settings: { gameType: 'CRAZY_PINEAPPLE', mode: 'tournament', smallBlind: 10, bigBlind: 20, startingStack: 100, levelMinutes: 1, maxSeats: 10 } });
+  const game = await api('/games', users[0].token, 'POST', { crewId: crew.id, settings: { gameType: 'CRAZY_PINEAPPLE', mode: 'tournament', smallBlind: 10, bigBlind: 20, startingStack: 100, levelMinutes: 1, maxSeats: 9 } });
   const bots = users.map((u, i) => new Bot(['Dee', 'Eli', 'Fay', 'Gus'][i], u.token, u.user.id));
   for (const bot of bots) { await bot.connect(game.code); bot.send({ t: 'sit' }); }
   await bots[0].until((r) => r.seats.length === 4);
@@ -164,4 +165,33 @@ test('tournament: rising blinds, eliminations, standings; host handoff; kick', a
   assert.equal(end.standings!.length, 3);
   assert.deepEqual(end.standings!.map((s) => s.place).sort(), [1, 2, 3]);
   for (const bot of bots) bot.ws?.close();
+});
+
+test('bots: host adds bots of each style, they play hands with the host, host removes one', async () => {
+  const h = await signIn('Hostie');
+  const game = await api('/games', h.token, 'POST', { settings: { name: 'Bots', gameType: 'NLHE', mode: 'points', smallBlind: 5, bigBlind: 10, startingStack: 500, maxSeats: 9 } });
+  const host = new Bot('Hostie', h.token, h.user.id);
+  await host.connect(game.code);
+  host.send({ t: 'sit' });
+  for (const style of ['aggressive', 'cautious', 'loose']) host.send({ t: 'addBot', style });
+  let r = await host.until((x) => x.seats.length === 4);
+  assert.equal(r.seats.filter((s) => s.isBot).length, 3);
+  assert.deepEqual(r.seats.filter((s) => s.isBot).map((s) => s.botStyle).sort(), ['aggressive', 'cautious', 'loose']);
+  assert.ok(r.seats.filter((s) => s.isBot).every((s) => s.connected && !s.name.includes('undefined')));
+  host.send({ t: 'addBot', style: 'nonsense' });
+  await host.until(() => host.errors.length > 0);
+  host.auto = true;
+  host.send({ t: 'start' });
+  r = await host.until((x) => x.handNo >= 6 && (!x.hand || x.hand.phase === 'complete'), 30000);
+  const total = r.seats.reduce((a, s) => a + s.stack, 0);
+  const buyIns = r.seats.reduce((a, s) => a + s.buyIns, 0);
+  assert.equal(total, buyIns * 500, 'chips conserved, counting rebuys');
+  const victim = r.seats.find((s) => s.isBot)!;
+  host.send({ t: 'removeBot', userId: victim.userId });
+  await host.until((x) => !x.seats.some((s) => s.userId === victim.userId), 15000);
+  // Only bots left with no person connected: no more hands are dealt.
+  host.auto = false;
+  host.send({ t: 'pause' });
+  await host.until((x) => x.status === 'paused', 15000);
+  host.ws.close();
 });

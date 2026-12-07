@@ -11,6 +11,7 @@ import {
 import { Track } from 'livekit-client';
 import { api } from './api';
 import { C } from './theme';
+import { VIDEO } from './config';
 
 interface VideoState {
   available: boolean;
@@ -29,7 +30,13 @@ const empty: VideoState = {
 const Ctx = createContext<VideoState>(empty);
 export const useVideo = () => useContext(Ctx);
 
-export function VideoProvider({ code, seated, blocked, children }: { code: string; seated: boolean; blocked: string[]; children: ReactNode }) {
+export function VideoProvider(props: { code: string; seated: boolean; blocked: string[]; children: ReactNode }) {
+  // Video paused: seats show placeholder tiles, and no camera or mic is used.
+  if (!VIDEO) return <Ctx.Provider value={empty}>{props.children}</Ctx.Provider>;
+  return <LiveVideo {...props} />;
+}
+
+function LiveVideo({ code, seated, blocked, children }: { code: string; seated: boolean; blocked: string[]; children: ReactNode }) {
   const [conn, setConn] = useState<{ url: string; token: string } | null>(null);
   const [status, setStatus] = useState<string | null>('Connecting video…');
 
@@ -93,14 +100,14 @@ function Inner({ children, status, blocked }: { children: ReactNode; status: str
 }
 
 /** A player's camera, or their initials when the camera is off. */
-export function SeatVideo({ userId, name, isMe, style }: { userId: string; name: string; isMe: boolean; style: ViewStyle }) {
+export function SeatVideo({ userId, name, isMe, isBot, style }: { userId: string; name: string; isMe: boolean; isBot?: boolean; style: ViewStyle }) {
   const { tracks } = useVideo();
   const ref = tracks.get(userId);
   if (ref) return <VideoTrack trackRef={ref} style={style} objectFit="cover" mirror={isMe} />;
   const initials = name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   return (
-    <View style={[style, { backgroundColor: '#1d4a37', alignItems: 'center', justifyContent: 'center' }]}>
-      <Text style={{ color: C.ink, fontWeight: '800', fontSize: 20 }}>{initials || '?'}</Text>
+    <View style={[style, { backgroundColor: isBot ? '#23384a' : '#1d4a37', alignItems: 'center', justifyContent: 'center' }]}>
+      <Text style={{ color: C.ink, fontWeight: '800', fontSize: isBot ? 24 : 20 }}>{isBot ? '🤖' : initials || '?'}</Text>
     </View>
   );
 }

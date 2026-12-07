@@ -2,6 +2,7 @@
  * The whole table at a glance from a slight oblique angle (not top-down): the felt tilts away
  * from you, seats further back sit smaller, and every player's video sits at their seat.
  * You are always at the bottom. Flop, turn and river slots stay visible in the middle.
+ * Laid out for a phone held upright: a tall oval table with seats around it.
  */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { RoomView, SeatView } from '@pokerpal/engine';
@@ -26,10 +27,13 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
   const max = room.settings.maxSeats;
   const mySeat = room.you.seat;
   const anchor = mySeat ?? 0;
-  const cx = W / 2, cy = H * 0.47;
-  const rx = W * 0.4, ry = H * 0.33;
-  const feltW = W * 0.68, feltH = H * 0.72;
-  const cardW = Math.min(46, W * 0.055);
+  const portrait = H > W;
+  const cx = W / 2, cy = H * (portrait ? 0.48 : 0.47);
+  const rx = W * (portrait ? 0.36 : 0.4), ry = H * (portrait ? 0.37 : 0.33);
+  const feltW = W * (portrait ? 0.6 : 0.68), feltH = H * (portrait ? 0.72 : 0.72);
+  const cardW = portrait ? Math.min(44, W * 0.095) : Math.min(46, W * 0.055);
+  const tilt = portrait ? '28deg' : '42deg';
+  const myCardW = portrait ? Math.min(58, W * 0.13) : Math.min(50, W * 0.075);
   const result = hand?.phase === 'complete' ? hand.result : null;
 
   const pos = (seat: number) => {
@@ -45,15 +49,16 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
     ? result.pots.filter((p) => !p.returned).map((p, i) =>
         `${p.winners.map(nameOf).join(' & ')} ${p.winners.length > 1 ? 'split' : 'wins'} ${chips(p.amount)}${p.hand ? ` with ${p.hand}` : ''}${result.pots.length > 1 && i > 0 ? ' (side pot)' : ''}`).join('\n')
     : null;
+  const bannerW = W * (portrait ? 0.56 : 0.5);
   const deadline = room.actionDeadline;
   const total = room.settings.actionSeconds * 1000;
 
   return (
     <View style={{ width: W, height: H }}>
       {/* Felt, tilted away from the viewer */}
-      <View style={[st.feltWrap, { left: cx - feltW / 2, top: cy - feltH / 2, width: feltW, height: feltH, transform: [{ perspective: 700 }, { rotateX: '42deg' }] }]}>
-        <View style={[st.rail, { borderRadius: feltH / 2 }]}>
-          <View style={[st.felt, { borderRadius: feltH / 2 }]}>
+      <View style={[st.feltWrap, { left: cx - feltW / 2, top: cy - feltH / 2, width: feltW, height: feltH, transform: [{ perspective: 900 }, { rotateX: tilt }] }]}>
+        <View style={[st.rail, { borderRadius: Math.min(feltW, feltH) / 2 }]}>
+          <View style={[st.felt, { borderRadius: Math.min(feltW, feltH) / 2 }]}>
             <Text style={st.feltLogo}>POKERPAL</Text>
           </View>
         </View>
@@ -71,9 +76,9 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
           Pot {chips(hand.phase === 'complete' ? hand.totalPot : hand.pot)}
         </Text>
       )}
-      {banner && <Text style={[st.banner, { left: cx - W * 0.25, top: cy + cardW * 0.85, width: W * 0.5 }]}>{banner}</Text>}
+      {banner && <Text style={[st.banner, { left: cx - bannerW / 2, top: cy + cardW * 0.85, width: bannerW }]}>{banner}</Text>}
       {!hand && room.status === 'running' && (
-        <Text style={[st.banner, { left: cx - W * 0.25, top: cy + cardW * 0.85, width: W * 0.5 }]}>
+        <Text style={[st.banner, { left: cx - bannerW / 2, top: cy + cardW * 0.85, width: bannerW }]}>
           {room.nextHandAt ? `Next hand in ${Math.max(0, Math.ceil((room.nextHandAt - now) / 1000))}…` : room.settings.autoDeal ? 'Waiting for players…' : 'Waiting for the host to deal'}
         </Text>
       )}
@@ -82,7 +87,7 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
       {Array.from({ length: max }, (_, seat) => {
         const p = pos(seat);
         const occ = room.seats.find((s) => s.seat === seat) ?? null;
-        const base = Math.min(96, W * 0.15, H * 0.24);
+        const base = portrait ? Math.min(96, W * 0.21, H * 0.13) : Math.min(96, W * 0.15, H * 0.24);
         const tileW = base * p.scale, tileH = base * 0.75 * p.scale;
         if (!occ) {
           const canSit = mySeat === null && room.status !== 'finished' && !(room.settings.mode === 'tournament' && room.status !== 'lobby');
@@ -118,11 +123,11 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
                 opacity: hp?.folded || occ.sittingOut || occ.busted ? 0.55 : 1,
               }]}
             >
-              {isBlocked ? <View style={[st.fill, { backgroundColor: '#222' }]} /> : <SeatVideo userId={occ.userId} name={occ.name} isMe={isMe} style={st.fill} />}
+              {isBlocked ? <View style={[st.fill, { backgroundColor: '#222' }]} /> : <SeatVideo userId={occ.userId} name={occ.name} isMe={isMe} isBot={occ.isBot} style={st.fill} />}
               {toAct && <View style={[st.timer, { width: `${frac * 100}%`, backgroundColor: frac < 0.25 ? C.red : C.gold }]} />}
               {winners.has(occ.userId) && <View style={st.winGlow} />}
             </Pressable>
-            <View pointerEvents="none" style={[st.label, { left: p.x - 60, top: far ? p.y - tileH / 2 - 32 : p.y + tileH / 2 + 2, width: 120 }]}>
+            <View pointerEvents="none" style={[st.label, { left: Math.max(2, Math.min(W - 122, p.x - 60)), top: far ? p.y - tileH / 2 - 32 : p.y + tileH / 2 + 2, width: 120 }]}>
               <Text numberOfLines={1} style={[st.name, { fontSize: 12 * p.scale + 1 }]}>
                 {occ.userId === room.hostId ? '★ ' : ''}{occ.name}
               </Text>
@@ -156,7 +161,7 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
       })}
 
       {/* Your cards, large, at the bottom */}
-      <MyCards room={room} cardW={Math.min(50, W * 0.075)} left={cx - 4} top={cy + ry - Math.min(50, W * 0.075) * 0.9} onDiscard={onDiscard} />
+      <MyCards room={room} cardW={myCardW} left={cx + (portrait ? W * 0.08 : -4)} top={cy + ry - myCardW * (portrait ? 1.2 : 0.9)} onDiscard={onDiscard} />
     </View>
   );
 }
@@ -184,7 +189,7 @@ const st = StyleSheet.create({
   feltWrap: { position: 'absolute' },
   rail: { flex: 1, backgroundColor: C.rail, padding: 12, shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 20, shadowOffset: { width: 0, height: 14 } },
   felt: { flex: 1, backgroundColor: C.felt, borderWidth: 2, borderColor: C.feltDark, alignItems: 'center', justifyContent: 'center' },
-  feltLogo: { color: 'rgba(255,255,255,0.08)', fontSize: 34, fontWeight: '900', letterSpacing: 8, marginTop: 90 },
+  feltLogo: { color: 'rgba(255,255,255,0.08)', fontSize: 30, fontWeight: '900', letterSpacing: 6, marginTop: 150 },
   board: { position: 'absolute', flexDirection: 'row', justifyContent: 'center' },
   pot: { position: 'absolute', width: 200, textAlign: 'center', color: C.ink, fontWeight: '800', fontSize: 15 },
   banner: { position: 'absolute', textAlign: 'center', color: C.gold, fontWeight: '800', fontSize: 14, textShadowColor: '#000', textShadowRadius: 4 },

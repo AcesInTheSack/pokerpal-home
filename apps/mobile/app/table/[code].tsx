@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as SMS from 'expo-sms';
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { GAME_NAMES, type RoomView, type SeatView } from '@pokerpal/engine';
+import { BOT_STYLES, GAME_NAMES, type BotStyle, type RoomView, type SeatView } from '@pokerpal/engine';
 import { useNow, useTable } from '../../src/useTable';
 import { VideoProvider, useVideo } from '../../src/video';
 import { TableView } from '../../src/components/TableView';
@@ -60,8 +60,9 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
   const hand = room.hand;
   const legal = hand?.legal && hand.phase === 'betting' ? hand.legal : null;
   // The table takes the left part of the screen; actions live in a column on the right.
-  const W = width - insets.left - insets.right - SIDE;
-  const H = height - 44 - insets.top;
+  // Portrait: top bar, the table, then a dock for your actions at the bottom.
+  const W = width - insets.left - insets.right;
+  const H = height - insets.top - insets.bottom - TOP_H - DOCK_H;
 
   const invite = useCallback(async () => {
     const link = `https://${LINK_HOST}/join/${room.code}`;
@@ -82,9 +83,31 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
       setMoveFrom(null);
       return;
     }
-    if (!occ) return send({ t: 'sit', seat });
+    if (!occ) {
+      const sitting = room.you.seat === null;
+      if (isHost && canAddBot) {
+        const options: any[] = [];
+        if (sitting) options.push({ text: 'Sit here', onPress: () => send({ t: 'sit', seat }) });
+        options.push({ text: 'Add a bot here', onPress: () => pickBot(seat) });
+        options.push({ text: 'Cancel', style: 'cancel' });
+        return Alert.alert('Empty seat', undefined, options);
+      }
+      if (sitting) send({ t: 'sit', seat });
+      return;
+    }
     setPlayer(occ);
   };
+
+  // Host can fill empty seats with bots: any time in a points game, before the start in a tournament.
+  const canAddBot = isHost && room.status !== 'finished' && room.seats.length < room.settings.maxSeats
+    && (room.settings.mode === 'points' || room.status === 'lobby');
+  const pickBot = (seat?: number) => Alert.alert('Add a bot', (Object.keys(BOT_STYLES) as BotStyle[]).map((k) => `${BOT_STYLES[k].label}: ${BOT_STYLES[k].blurb}`).join('\n\n'), [
+    ...(Object.keys(BOT_STYLES) as BotStyle[]).map((style) => ({
+      text: BOT_STYLES[style].label,
+      onPress: () => send({ t: 'addBot', style, seat }),
+    })),
+    { text: 'Cancel', style: 'cancel' as const },
+  ]);
 
   const b = room.blinds;
   const tourney = room.settings.mode === 'tournament';
@@ -95,25 +118,26 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
-      {/* Top bar */}
+      {/* Top bar: game and code, then blinds (tap for the schedule) */}
       <View style={st.top}>
-        <Pressable onPress={() => setMenu(true)} style={st.iconBtn} accessibilityLabel="Game menu"><Text style={st.icon}>☰</Text></Pressable>
-        <Text style={st.title} numberOfLines={1}>{room.settings.name} · {room.code}</Text>
-        <Pressable onPress={() => setBlindsOpen(true)} accessibilityRole="button" accessibilityLabel="Blind schedule" hitSlop={8}>
-          <Text style={st.blinds}>{GAME_NAMES[room.settings.gameType]} · {chips(b.smallBlind)}/{chips(b.bigBlind)}{clock}{tourney ? ' ⓘ' : ''}</Text>
+        <View style={st.topRow}>
+          <Pressable onPress={() => setMenu(true)} style={st.iconBtn} accessibilityLabel="Game menu"><Text style={st.icon}>☰</Text></Pressable>
+          <Text style={st.title} numberOfLines={1}>{room.settings.name} · {room.code}</Text>
+          {video.status && <Text style={st.videoStatus}>{video.status}</Text>}
+          {video.available && me && (
+            <>
+              <Pressable onPress={video.toggleMic} style={[st.iconBtn, !video.micOn && st.off]} accessibilityLabel={video.micOn ? 'Mute' : 'Unmute'}>
+                <Text style={st.icon}>{video.micOn ? '🎙' : '🔇'}</Text>
+              </Pressable>
+              <Pressable onPress={video.toggleCam} style={[st.iconBtn, !video.camOn && st.off]} accessibilityLabel={video.camOn ? 'Camera off' : 'Camera on'}>
+                <Text style={st.icon}>{video.camOn ? '📷' : '🚫'}</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+        <Pressable onPress={() => setBlindsOpen(true)} accessibilityRole="button" accessibilityLabel="Blind schedule" hitSlop={6}>
+          <Text style={st.blinds} numberOfLines={1}>{GAME_NAMES[room.settings.gameType]} · Blinds {chips(b.smallBlind)}/{chips(b.bigBlind)}{clock}{tourney ? '  ⓘ' : ''}</Text>
         </Pressable>
-        <View style={{ flex: 1 }} />
-        {video.status && <Text style={st.videoStatus}>{video.status}</Text>}
-        {video.available && me && (
-          <>
-            <Pressable onPress={video.toggleMic} style={[st.iconBtn, !video.micOn && st.off]} accessibilityLabel={video.micOn ? 'Mute' : 'Unmute'}>
-              <Text style={st.icon}>{video.micOn ? '🎙' : '🔇'}</Text>
-            </Pressable>
-            <Pressable onPress={video.toggleCam} style={[st.iconBtn, !video.camOn && st.off]} accessibilityLabel={video.camOn ? 'Camera off' : 'Camera on'}>
-              <Text style={st.icon}>{video.camOn ? '📷' : '🚫'}</Text>
-            </Pressable>
-          </>
-        )}
       </View>
 
       <TableView
@@ -122,30 +146,40 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
         onDiscard={(card) => send({ t: 'discard', card })}
       />
 
-      {/* Action area, bottom right */}
-      <View style={[st.actions, { right: insets.right + 8, bottom: 8 }]} pointerEvents="box-none">
+      {/* Dock at the bottom: your actions, or the lobby controls */}
+      <View style={[st.dock, { height: DOCK_H }]} pointerEvents="box-none">
         {legal && hand && <ActionPanel key={`${hand.handNo}-${hand.street}-${legal.minTo}-${legal.callAmount}`} hand={hand} legal={legal} onAct={(action) => send({ t: 'act', action })} />}
         {room.status === 'lobby' && (
           <View style={st.lobbyBox}>
-            <Text style={st.lobbyText}>{room.seats.length} seated · tap a seat to sit</Text>
+            <Text style={st.lobbyText}>
+              {room.seats.length} of {room.settings.maxSeats} seated · {room.you.seat === null ? 'tap a seat to sit' : isHost ? 'tap an empty seat to add a bot' : 'waiting for the host to deal'}
+            </Text>
             {tourney && (
               <Pressable onPress={() => setBlindsOpen(true)} accessibilityRole="button">
                 <Text style={[st.lobbyText, { color: C.gold }]}>Blinds up every {room.settings.levelMinutes} min · see schedule</Text>
               </Pressable>
             )}
-            <Button small title="Invite friends" kind="secondary" onPress={invite} />
-            {isHost && <Button small title="Draw seats" kind="ghost" onPress={() => send({ t: 'shuffleSeats' })} />}
-            {isHost && <Button small title={`Deal (${room.seats.length})`} onPress={() => send({ t: 'start' })} disabled={room.seats.length < 2} />}
-            {!isHost && <Text style={st.lobbyText}>Waiting for the host to deal</Text>}
+            <View style={st.dockRow}>
+              <Button small title="Invite friends" kind="secondary" onPress={invite} style={st.flex} />
+              {canAddBot && <Button small title="Add a bot" kind="secondary" onPress={() => pickBot()} style={st.flex} />}
+            </View>
+            {isHost && (
+              <View style={st.dockRow}>
+                <Button small title="Draw seats" kind="ghost" onPress={() => send({ t: 'shuffleSeats' })} style={st.flex} />
+                <Button small title={`Deal (${room.seats.length})`} onPress={() => send({ t: 'start' })} disabled={room.seats.length < 2} style={st.flex} />
+              </View>
+            )}
           </View>
         )}
-        {room.status === 'running' && isHost && !room.settings.autoDeal && (!hand || hand.phase === 'complete') && (
-          <Button small title="Deal next hand" onPress={() => send({ t: 'deal' })} />
-        )}
-        {me && me.stack === 0 && room.settings.mode === 'points' && room.settings.allowRebuys && (!hand || hand.phase === 'complete' || !hand.players.some((p) => p.playerId === me.userId)) && (
-          <Button small title={`Rebuy ${chips(room.settings.startingStack)}`} onPress={() => send({ t: 'rebuy' })} />
-        )}
-        {me?.sittingOut && room.status !== 'finished' && <Button small title="I'm back" onPress={() => send({ t: 'sitIn' })} />}
+        <View style={st.dockRow}>
+          {room.status === 'running' && isHost && !room.settings.autoDeal && (!hand || hand.phase === 'complete') && (
+            <Button small title="Deal next hand" onPress={() => send({ t: 'deal' })} style={st.flex} />
+          )}
+          {me && me.stack === 0 && room.settings.mode === 'points' && room.settings.allowRebuys && (!hand || hand.phase === 'complete' || !hand.players.some((p) => p.playerId === me.userId)) && (
+            <Button small title={`Rebuy ${chips(room.settings.startingStack)}`} onPress={() => send({ t: 'rebuy' })} style={st.flex} />
+          )}
+          {me?.sittingOut && room.status !== 'finished' && <Button small title="I'm back" onPress={() => send({ t: 'sitIn' })} style={st.flex} />}
+        </View>
       </View>
 
       {moveFrom && (
@@ -162,6 +196,7 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
       <BlindsSheet visible={blindsOpen} room={room} msLeft={msLeft} onClose={() => setBlindsOpen(false)} />
       <GameMenu
         visible={menu} room={room} onClose={() => setMenu(false)} send={send} invite={invite} onBlinds={() => setBlindsOpen(true)}
+        onAddBot={canAddBot && room.status !== 'lobby' ? () => pickBot() : undefined}
         onLeave={() => { setMenu(false); router.replace('/'); }}
       />
       <PlayerMenu
@@ -172,7 +207,8 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
   );
 }
 
-const SIDE = 200;
+const TOP_H = 70;
+const DOCK_H = 168;
 const fmt = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const confirmEnd = (go: () => void) => Alert.alert('End the game?', 'Final results and the leaderboard are saved. This cannot be undone.', [
   { text: 'Keep playing', style: 'cancel' }, { text: 'End game', style: 'destructive', onPress: go },
@@ -183,7 +219,7 @@ function BlindsSheet({ visible, room, msLeft, onClose }: { visible: boolean; roo
   const s = room.settings;
   const b = room.blinds;
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['landscape', 'portrait']}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait']}>
       <Pressable style={st.scrim} onPress={onClose}>
         <View style={st.sheet}>
           <Text style={st.sheetTitle}>Blind schedule</Text>
@@ -209,8 +245,9 @@ function BlindsSheet({ visible, room, msLeft, onClose }: { visible: boolean; roo
   );
 }
 
-function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds }: {
+function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds, onAddBot }: {
   visible: boolean; room: RoomView; onClose(): void; send: ReturnType<typeof useTable>['send']; invite(): void; onLeave(): void; onBlinds(): void;
+  onAddBot?(): void;
 }) {
   const isHost = room.you.isHost;
   const me = room.seats.find((s) => s.userId === room.you.userId);
@@ -221,7 +258,7 @@ function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds }: {
     </Pressable>
   );
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['landscape', 'portrait']}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait']}>
       <Pressable style={st.scrim} onPress={onClose}>
         <View style={st.sheet}>
           <ScrollView>
@@ -230,6 +267,7 @@ function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds }: {
               {GAME_NAMES[s.gameType]} · {s.mode === 'tournament' ? `Tournament, ${s.levelMinutes}-min levels` : `Points${s.allowRebuys ? ', rebuys on' : ''}`} · {s.actionSeconds}s timer · Absent on resume: {s.absentPolicy === 'freeze' ? 'freeze' : 'blind out'}
             </Text>
             {item('Invite friends', invite)}
+            {onAddBot && item('Add a bot', onAddBot)}
             {item(s.mode === 'tournament' ? `Blind schedule (every ${s.levelMinutes} min)` : 'Blinds', onBlinds)}
             {me && !me.sittingOut && room.status !== 'finished' && item('Sit out', () => send({ t: 'sitOut' }))}
             {me?.sittingOut && item("I'm back", () => send({ t: 'sitIn' }))}
@@ -274,10 +312,11 @@ function PlayerMenu({ player, room, blocked, setBlocked, onClose, send, onMove }
     Alert.alert('Report sent', 'Thanks. You can also block this player so you no longer see or hear them.');
   };
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={close} supportedOrientations={['landscape', 'portrait']}>
+    <Modal visible transparent animationType="fade" onRequestClose={close} supportedOrientations={['portrait']}>
       <Pressable style={st.scrim} onPress={close}>
         <Pressable style={st.sheet} onPress={() => {}}>
-          <Text style={st.sheetTitle}>{player.name}</Text>
+          <Text style={st.sheetTitle}>{player.isBot ? '🤖 ' : ''}{player.name}</Text>
+          {player.isBot && player.botStyle && <Text style={st.sheetSub}>Bot · {BOT_STYLES[player.botStyle].label}: {BOT_STYLES[player.botStyle].blurb}</Text>}
           <Text style={st.sheetSub}>{chips(player.stack)} chips{room.settings.mode === 'points' ? ` · ${player.buyIns} buy-in${player.buyIns > 1 ? 's' : ''}` : ''}</Text>
           {reporting ? (
             <>
@@ -288,9 +327,14 @@ function PlayerMenu({ player, room, blocked, setBlocked, onClose, send, onMove }
             <>
               {room.you.isHost && !handLive && room.status !== 'running' && <Pressable onPress={() => onMove(player.userId)} style={st.menuItem}><Text style={st.menuText}>Move to another seat</Text></Pressable>}
               {room.you.isHost && !handLive && room.status === 'running' && <Text style={st.fine}>Pause the game to rearrange seats.</Text>}
-              {!isMe && <Pressable onPress={() => setReporting(true)} style={st.menuItem}><Text style={st.menuText}>Report player</Text></Pressable>}
-              {!isMe && <Pressable onPress={toggleBlock} style={st.menuItem}><Text style={st.menuText}>{isBlocked ? 'Unblock' : 'Block (hide video and audio)'}</Text></Pressable>}
-              {room.you.isHost && !isMe && (
+              {player.isBot && room.you.isHost && (
+                <Pressable onPress={() => { send({ t: 'removeBot', userId: player.userId }); close(); }} style={st.menuItem}>
+                  <Text style={[st.menuText, { color: '#ff8f87' }]}>{handLive ? 'Remove bot after this hand' : 'Remove bot'}</Text>
+                </Pressable>
+              )}
+              {!isMe && !player.isBot && <Pressable onPress={() => setReporting(true)} style={st.menuItem}><Text style={st.menuText}>Report player</Text></Pressable>}
+              {!isMe && !player.isBot && <Pressable onPress={toggleBlock} style={st.menuItem}><Text style={st.menuText}>{isBlocked ? 'Unblock' : 'Block (hide video and audio)'}</Text></Pressable>}
+              {room.you.isHost && !isMe && !player.isBot && (
                 <Pressable onPress={() => Alert.alert(`Remove ${player.name}?`, 'They will be folded if in a hand and cannot rejoin this game.', [
                   { text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { send({ t: 'kick', userId: player.userId }); close(); } }])} style={st.menuItem}>
                   <Text style={[st.menuText, { color: '#ff8f87' }]}>Remove from game</Text>
@@ -339,17 +383,20 @@ function Gone({ text, onBack }: { text: string; onBack(): void }) {
 }
 
 const st = StyleSheet.create({
-  top: { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, gap: 8 },
-  title: { color: C.ink, fontWeight: '800', fontSize: 15, maxWidth: 220 },
+  top: { height: TOP_H, paddingHorizontal: 10, justifyContent: 'center', gap: 4 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { color: C.ink, fontWeight: '800', fontSize: 16, flex: 1 },
   blinds: { color: C.mute, fontWeight: '600', fontSize: 13 },
   videoStatus: { color: C.mute, fontSize: 12 },
   iconBtn: { width: 38, height: 34, borderRadius: 10, backgroundColor: C.panel, alignItems: 'center', justifyContent: 'center' },
   off: { backgroundColor: '#5a1d19' },
   icon: { fontSize: 17, color: C.ink },
-  actions: { position: 'absolute', alignItems: 'flex-end', width: SIDE - 12 },
-  lobbyBox: { backgroundColor: 'rgba(5,25,16,0.88)', borderRadius: 16, padding: 10, borderWidth: 1, borderColor: C.line, width: 184 },
+  dock: { paddingHorizontal: 10, paddingBottom: 6, justifyContent: 'flex-end', gap: 6 },
+  dockRow: { flexDirection: 'row', gap: 8 },
+  flex: { flex: 1 },
+  lobbyBox: { backgroundColor: 'rgba(5,25,16,0.88)', borderRadius: 16, padding: 10, borderWidth: 1, borderColor: C.line, gap: 6 },
   lobbyText: { color: C.mute, fontSize: 13, marginVertical: 4, textAlign: 'center' },
-  toast: { position: 'absolute', top: 52, alignSelf: 'center', flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.8)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12 },
+  toast: { position: 'absolute', top: TOP_H + 56, alignSelf: 'center', flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.8)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12 },
   toastText: { color: C.ink, fontWeight: '700' },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
   sheet: { width: 420, maxWidth: '92%', maxHeight: '90%', backgroundColor: C.bg2, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: C.line },

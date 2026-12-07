@@ -224,3 +224,44 @@ test('blind schedule climbs', () => {
   assert.equal(s[0].bigBlind, 10);
   for (let i = 1; i < s.length; i++) assert.ok(s[i].bigBlind > s[i - 1].bigBlind);
 });
+
+// ---------- bots ----------
+import { botAction, chenScore, equity, type BotStyle } from '../src/bot';
+
+test('bot strength helpers', () => {
+  assert.equal(chenScore('As', 'Ad'), 20);
+  assert.ok(chenScore('As', 'Ks') > chenScore('7c', '2d'));
+  const strong = equity(['As', 'Ah'], [], 1, 400);
+  const weak = equity(['7c', '2d'], [], 1, 400);
+  assert.ok(strong > 0.75 && weak < 0.45, `AA ${strong} 72o ${weak}`);
+});
+
+test('bots of every style finish thousands of hands with legal actions only', () => {
+  const styles: BotStyle[] = ['aggressive', 'cautious', 'loose'];
+  const games = ['NLHE', 'LHE', 'PINEAPPLE', 'CRAZY_PINEAPPLE'] as const;
+  let seed = 7;
+  const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const counts: Record<string, number> = {};
+  for (let n = 0; n < 400; n++) {
+    const players = 2 + (n % 8);
+    const seats = Array.from({ length: players }, (_, i) => ({ seat: i, playerId: 'bot:' + i, stack: 200 + ((n * 37 + i * 91) % 1800) }));
+    const hand = new Hand({ handNo: n, gameType: games[n % 4], smallBlind: 5, bigBlind: 10, buttonSeat: n % players, seats, deck: shuffle(fullDeck(), (m) => Math.floor(rand() * m)) });
+    const before = seats.reduce((a, s) => a + s.stack, 0);
+    let guard = 0;
+    while (!hand.isComplete && guard++ < 500) {
+      if (hand.phase === 'discard') { for (const id of hand.pendingDiscards()) hand.discard(id, hand.suggestDiscard(id)); continue; }
+      const id = hand.view(null).toAct!;
+      const legal = hand.legalActions(id)!;
+      const style = styles[Number(id.slice(4)) % 3];
+      const a = botAction(hand.view(id), legal, style, rand);
+      counts[style + ':' + a.type] = (counts[style + ':' + a.type] ?? 0) + 1;
+      hand.act(id, a);
+    }
+    assert.ok(hand.isComplete, 'hand finished');
+    assert.equal(Object.values(hand.result!.finalStacks).reduce((a, b) => a + b, 0), before);
+  }
+  const rate = (s: string, t: string) => (counts[`${s}:${t}`] ?? 0);
+  // Personalities differ: the aggressive bot raises more than the cautious one; the loose one folds least.
+  assert.ok(rate('aggressive', 'raise') + rate('aggressive', 'bet') + rate('aggressive', 'allin') > rate('cautious', 'raise') + rate('cautious', 'bet') + rate('cautious', 'allin'), JSON.stringify(counts));
+  assert.ok(rate('loose', 'fold') < rate('cautious', 'fold'), JSON.stringify(counts));
+});

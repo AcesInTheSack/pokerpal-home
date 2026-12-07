@@ -24,6 +24,8 @@ export const config = {
   hostGraceSeconds: Number(env.HOST_GRACE_SECONDS ?? 60),
   /** Action clock for a seated player whose phone is disconnected, in ms. */
   disconnectedActionMs: Number(env.DISCONNECTED_ACTION_MS ?? 10000),
+  /** Bots wait between this and twice this before acting, so the table can follow. */
+  botThinkMs: Number(env.BOT_THINK_MS ?? 900),
   /** Pause between hands, in ms. */
   betweenHandsMs: Number(env.BETWEEN_HANDS_MS ?? 5000),
 };

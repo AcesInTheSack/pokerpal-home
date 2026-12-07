@@ -9,3 +9,5 @@ export const GOOGLE_WEB_CLIENT_ID: string = extra.googleWebClientId ?? '';
 export const DEV_AUTH: boolean = !!extra.devAuth;
 /** Screenshot builds only: enables pokerpal://demo/<screen> with sample tables. */
 export const DEMO: boolean = !!extra.demo;
+/** Live video at the table. Off for now (placeholder tiles); the LiveKit code and server setup stay in place. */
+export const VIDEO: boolean = !!extra.video;

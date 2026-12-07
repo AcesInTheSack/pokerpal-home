@@ -13,7 +13,7 @@ export function demoRoom(kind: string): RoomView {
   const tourney = kind === 'showdown' || kind === 'blinds';
   const seats = names.slice(0, lobby ? 5 : 8).map((n, i) => ({
     seat: i, userId: 'u' + i, name: n, avatarUrl: null, stack: lobby ? 1000 : stacks[i], connected: true,
-    sittingOut: false, frozen: false, busted: false, buyIns: 1, finishPlace: null,
+    isBot: i >= 5, botStyle: i >= 5 ? (['aggressive', 'cautious', 'loose'] as const)[i % 3] : null, sittingOut: false, frozen: false, busted: false, buyIns: 1, finishPlace: null,
   }));
   const settings = {
     name: 'Friday Night', gameType: kind === 'pineapple' ? 'PINEAPPLE' : 'NLHE', mode: tourney ? 'tournament' : 'points', smallBlind: 10, bigBlind: 20,

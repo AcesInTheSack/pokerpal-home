@@ -5,8 +5,8 @@
  */
 import { randomInt } from 'node:crypto';
 import {
-  Hand, blindSchedule, fullDeck, shuffle,
-  type ClientMessage, type HandHistory, type RoomSettings, type RoomStatus, type RoomView, type SeatView,
+  BOT_STYLES, Hand, blindSchedule, botAction, botName, fullDeck, shuffle,
+  type BotStyle, type ClientMessage, type HandHistory, type RoomSettings, type RoomStatus, type RoomView, type SeatView,
 } from '@pokerpal/engine';
 import { config } from './config';
 
@@ -17,6 +17,8 @@ export interface SeatState {
   avatarUrl: string | null;
   stack: number;
   buyIns: number;
+  /** Set for computer players the host added: their playing style. */
+  bot?: BotStyle;
   sittingOut: boolean;
   /** Why they are sitting out: 'self' stays until they sit back in; the others clear when they reconnect. */
   sitOutReason: 'self' | 'timeout' | 'absent' | null;
@@ -225,7 +227,7 @@ export class Room {
       return {
         seat: s.seat, userId: s.userId, name: s.name, avatarUrl: s.avatarUrl,
         stack: hp ? hp.stack : s.stack,
-        connected: this.isConnected(s.userId), sittingOut: s.sittingOut, frozen: s.frozen, busted: s.busted,
+        connected: !!s.bot || this.isConnected(s.userId), isBot: !!s.bot, botStyle: s.bot ?? null, sittingOut: s.sittingOut, frozen: s.frozen, busted: s.busted,
         buyIns: s.buyIns, finishPlace: s.finishPlace,
       };
     });
@@ -319,6 +321,8 @@ export class Room {
         this.persist(); this.broadcast();
         return;
       case 'settings': this.requireHost(userId); return this.updateSettings(msg.settings);
+      case 'addBot': this.requireHost(userId); return this.addBot(msg.style, msg.seat);
+      case 'removeBot': this.requireHost(userId); return this.removeBot(msg.userId);
     }
   }
 
@@ -360,8 +364,58 @@ export class Room {
     if (userId === this.hostId) this.passHostNow();
   }
 
+  // ---------- bots ----------
+
+  private addBot(style: BotStyle, seat?: number) {
+    if (!(style in BOT_STYLES)) throw new Error('Unknown bot style');
+    if (this.status === 'finished') throw new Error('This game is over');
+    if (this.settings.mode === 'tournament' && this.status !== 'lobby') throw new Error('Bots can join a tournament only before it starts');
+    if (this.seats.length >= this.settings.maxSeats) throw new Error('The table is full');
+    const taken = new Set(this.seats.map((s) => s.seat));
+    const at = seat !== undefined && !taken.has(seat) && seat >= 0 && seat < this.settings.maxSeats
+      ? seat : Array.from({ length: this.settings.maxSeats }, (_, i) => i).find((i) => !taken.has(i))!;
+    let n = 1;
+    while (this.seats.some((s) => s.userId === `bot:${n}`) || this.departed[`bot:${n}`]) n++;
+    this.seats.push({
+      seat: at, userId: `bot:${n}`, name: botName(this.seats.map((s) => s.name)), avatarUrl: null,
+      stack: this.settings.startingStack, buyIns: 1, bot: style,
+      sittingOut: false, sitOutReason: null, frozen: false, busted: false, finishPlace: null, timeouts: 0, leaving: false,
+    });
+    this.persist();
+    this.broadcast();
+    if (this.status === 'running' && !this.handLive() && this.settings.autoDeal) this.scheduleDeal();
+  }
+
+  private removeBot(botId: string) {
+    const s = this.seatOf(botId);
+    if (!s?.bot) throw new Error('That seat is not a bot');
+    if (this.inHand(botId)) {
+      s.leaving = true;
+      this.broadcast();
+      return; // it folds on its turn and leaves when the hand ends
+    }
+    this.removeSeat(s);
+    this.persist();
+    this.broadcast();
+  }
+
+  /** Bots think for a moment, then act. */
+  private botAct(botId: string): void {
+    const h = this.hand;
+    const legal = h?.legalActions(botId);
+    if (!h || !legal) return;
+    const s = this.seatOf(botId);
+    try {
+      h.act(botId, s && !s.leaving ? botAction(h.view(botId), legal, s.bot) : { type: legal.canCheck ? 'check' : 'fold' });
+    } catch (e) {
+      console.error('bot action failed', e);
+      try { h.act(botId, { type: legal.canCheck ? 'check' : 'fold' }); } catch { /* ignore */ }
+    }
+    this.afterChange();
+  }
+
   private passHostNow() {
-    const next = this.seats.find((s) => this.isConnected(s.userId))?.userId;
+    const next = this.seats.find((s) => !s.bot && this.isConnected(s.userId))?.userId;
     if (next) { this.hostId = next; this.hooks.persist(this); this.broadcast(); }
   }
 
@@ -479,7 +533,8 @@ export class Room {
     if (this.dealTimer) { clearTimeout(this.dealTimer); this.dealTimer = null; this.nextHandAt = null; }
     const players = this.seats.filter((s) => this.dealable(s)).sort((a, b) => a.seat - b.seat);
     if (this.settings.mode === 'tournament' && this.seats.filter((s) => !s.busted).length <= 1) return this.finish();
-    if (players.length < 2) {
+    // Bots never play on their own: someone has to be at the table.
+    if (players.length < 2 || !players.some((p) => !p.bot && this.isConnected(p.userId))) {
       this.hand = null;
       this.broadcast();
       return; // waiting for players (rebuy, sit in, or join)
@@ -524,7 +579,7 @@ export class Room {
     if (h.phase === 'discard') {
       const ms = Math.max(...h.pendingDiscards().map(clock));
       const pending = h.pendingDiscards();
-      const awayIds = pending.filter((id) => this.away(id));
+      const awayIds = pending.filter((id) => this.away(id) || !!this.seatOf(id)?.bot);
       if (awayIds.length) {
         for (const id of awayIds) h.discard(id, h.suggestDiscard(id));
         return this.afterChange();
@@ -541,6 +596,10 @@ export class Room {
       return this.broadcast();
     }
     const toAct = h.view(null).toAct!;
+    if (this.seatOf(toAct)?.bot) {
+      this.turnTimer = setTimeout(() => { this.turnTimer = null; this.botAct(toAct); }, config.botThinkMs + randomInt(config.botThinkMs + 1));
+      return this.broadcast();
+    }
     if (this.away(toAct)) {
       // Play instantly for players who are away, after a short beat so the table can follow.
       this.turnTimer = setTimeout(() => { this.turnTimer = null; this.autoAct(toAct); }, 700);
@@ -586,6 +645,9 @@ export class Room {
         .sort((a, b) => (h.players.find((p) => p.playerId === a.userId)?.startStack ?? 0) - (h.players.find((p) => p.playerId === b.userId)?.startStack ?? 0));
       let remaining = this.seats.filter((s) => !s.busted).length;
       for (const s of out) { s.busted = true; s.finishPlace = remaining--; }
+    }
+    if (this.settings.mode === 'points' && this.settings.allowRebuys) {
+      for (const s of this.seats) if (s.bot && s.stack === 0 && !s.leaving) { s.stack = this.settings.startingStack; s.buyIns++; }
     }
     for (const s of this.seats.filter((x) => x.leaving)) {
       this.removeSeat(s);
@@ -695,7 +757,7 @@ export function validateSettings(s: RoomSettings): RoomSettings {
     smallBlind: int(s.smallBlind, 1, 1_000_000, 'Small blind'),
     bigBlind: int(s.bigBlind, 2, 2_000_000, 'Big blind'),
     startingStack: int(s.startingStack, 10, 100_000_000, 'Starting chips'),
-    maxSeats: int(s.maxSeats, 2, 10, 'Seats'),
+    maxSeats: int(s.maxSeats, 2, 9, 'Seats'),
     actionSeconds: int(s.actionSeconds, 10, 120, 'Action timer'),
     absentPolicy: s.absentPolicy,
     allowRebuys: !!s.allowRebuys,

@@ -15,7 +15,8 @@ const config: ExpoConfig = {
   slug: 'pokerpal-home-game',
   scheme: 'pokerpal',
   version: '1.0.0',
-  orientation: 'default',
+  // Upright only: the table is laid out for a phone held in portrait.
+  orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'dark',
   ios: {
@@ -23,6 +24,8 @@ const config: ExpoConfig = {
     // CI passes the workflow run number so every TestFlight upload gets a new build number.
     buildNumber: env.BUILD_NUMBER ?? '1',
     supportsTablet: true,
+    // Portrait-only on iPad needs full screen (no Split View).
+    requireFullScreen: true,
     usesAppleSignIn: true,
     associatedDomains: [`applinks:${linkHost}`],
     infoPlist: {
@@ -59,6 +62,8 @@ const config: ExpoConfig = {
     googleWebClientId: env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '',
     devAuth: env.EXPO_PUBLIC_DEV_AUTH === '1',
     demo: env.EXPO_PUBLIC_DEMO === '1',
+    // Live video is paused while the core game is polished; set EXPO_PUBLIC_VIDEO=1 to turn it back on.
+    video: env.EXPO_PUBLIC_VIDEO === '1',
     eas: env.EAS_PROJECT_ID ? { projectId: env.EAS_PROJECT_ID } : undefined,
   },
 };

@@ -13,7 +13,7 @@ export interface RoomSettings {
   smallBlind: number;
   bigBlind: number;
   startingStack: number;
-  maxSeats: number; // 2-10
+  maxSeats: number; // 2-9
   actionSeconds: number;
   absentPolicy: AbsentPolicy;
   /** Points mode: allow rebuys when a stack runs out. */
@@ -55,6 +55,9 @@ export interface SeatView {
   avatarUrl: string | null;
   stack: number;
   connected: boolean;
+  /** A computer player the host added, and its playing style. */
+  isBot: boolean;
+  botStyle: 'aggressive' | 'cautious' | 'loose' | null;
   sittingOut: boolean;
   /** Absent at resume under the freeze policy: not dealt in, no blinds. */
   frozen: boolean;
@@ -104,6 +107,8 @@ export type ClientMessage =
   | { t: 'kick'; userId: string }
   | { t: 'moveSeat'; userId: string; seat: number }
   | { t: 'shuffleSeats' }
+  | { t: 'addBot'; style: 'aggressive' | 'cautious' | 'loose'; seat?: number }
+  | { t: 'removeBot'; userId: string }
   | { t: 'settings'; settings: Partial<RoomSettings> }
   | { t: 'ping' };
 
