@@ -8,7 +8,8 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { RoomView, SeatView } from '@pokerpal/engine';
-import { Card } from './Card';
+import { Card, FlipCard } from './Card';
+import { ChipStack } from './ChipStack';
 import { SeatVideo, useVideo } from '../video';
 import { C, chips } from '../theme';
 
@@ -47,15 +48,17 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
   const tileH = Math.min(150, (oppH - (rows - 1) * GAP) / rows);
 
   const winners = new Set(result?.pots.filter((p) => !p.returned).flatMap((p) => p.winners) ?? []);
+  // The main pot winner's five cards light up on the board and in their hand.
+  const mainWinner = result?.pots.find((p) => !p.returned)?.winners[0];
+  const winCards = new Set(result?.showdown && mainWinner ? result.best?.[mainWinner] ?? [] : []);
   const nameOf = (id: string) => room.seats.find((s) => s.userId === id)?.name ?? 'Player';
   const banner = result
-    ? result.pots.filter((p) => !p.returned).map((p, i) =>
-        `${p.winners.map(nameOf).join(' & ')} ${p.winners.length > 1 ? 'split' : 'wins'} ${chips(p.amount)}${p.hand ? ` with ${p.hand}` : ''}${result.pots.length > 1 && i > 0 ? ' (side pot)' : ''}`).join('\n')
+    ? null
     : !hand && room.status === 'running'
       ? room.nextHandAt ? `Next hand in ${Math.max(0, Math.ceil((room.nextHandAt - now) / 1000))}…` : room.settings.autoDeal ? 'Waiting for players…' : 'Waiting for the host to deal'
       : null;
   const me = room.seats.find((s) => s.seat === mySeat) ?? null;
-  const common = { room, now, blocked, winners, moveFrom, onSeatPress };
+  const common = { room, now, blocked, winners, winCards, moveFrom, onSeatPress };
 
   return (
     <View style={{ width: W, height: H }}>
@@ -82,10 +85,11 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
               <View style={st.board}>
                 {Array.from({ length: 5 }, (_, i) => {
                   const c = hand?.board[i];
-                  return <Card key={i} card={c ?? null} slot={!c} label={BOARD_LABELS[i]} w={boardW} style={{ marginHorizontal: 4 }} />;
+                  return <FlipCard key={i} delay={i < 3 ? i * 140 : 0} card={c ?? null} slot={!c} label={BOARD_LABELS[i]} w={boardW} style={{ marginHorizontal: 4 }}
+                    highlight={!!c && winCards.has(c)} dim={!!c && winCards.size > 0 && !winCards.has(c)} />;
                 })}
               </View>
-              <Text style={st.banner} numberOfLines={2}>{banner ?? ' '}</Text>
+              {result ? <Winners result={result} nameOf={nameOf} /> : <Text style={st.banner} numberOfLines={2}>{banner ?? ' '}</Text>}
             </LinearGradient>
           </View>
         </LinearGradient>
@@ -99,8 +103,25 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
   );
 }
 
+/** Who won each pot and with what; shown on the felt until the next deal. */
+function Winners({ result, nameOf }: { result: NonNullable<NonNullable<RoomView['hand']>['result']>; nameOf(id: string): string }) {
+  const pots = result.pots.filter((p) => !p.returned);
+  return (
+    <View style={st.winBox}>
+      {pots.map((p, i) => (
+        <Text key={i} style={i === 0 ? st.winMain : st.winSide} numberOfLines={1} adjustsFontSizeToFit>
+          {i === 0 ? '🏆 ' : 'Side pot: '}{p.winners.map(nameOf).join(' & ')} {p.winners.length > 1 ? 'split' : 'wins'} {chips(p.amount)}
+        </Text>
+      ))}
+      <Text style={st.winHand} numberOfLines={1} adjustsFontSizeToFit>
+        {result.showdown ? `with ${pots[0]?.hand ?? result.handNames[pots[0]?.winners[0] ?? ''] ?? ''}` : 'Everyone else folded'}
+      </Text>
+    </View>
+  );
+}
+
 type Common = {
-  room: RoomView; now: number; blocked: string[]; winners: Set<string>; moveFrom: string | null;
+  room: RoomView; now: number; blocked: string[]; winners: Set<string>; winCards: Set<string>; moveFrom: string | null;
   onSeatPress(seat: number, occupant: SeatView | null): void;
 };
 
@@ -121,7 +142,7 @@ function TimerBar({ room, now, userId }: { room: RoomView; now: number; userId: 
   return <View style={[st.timer, { width: `${frac * 100}%`, backgroundColor: frac < 0.25 ? C.red : C.gold }]} />;
 }
 
-function SeatTile({ seat, w, h, occ, room, now, blocked, winners, moveFrom, onSeatPress }: Common & { seat: number; w: number; h: number; occ: SeatView | null }) {
+function SeatTile({ seat, w, h, occ, room, now, blocked, winners, winCards, moveFrom, onSeatPress }: Common & { seat: number; w: number; h: number; occ: SeatView | null }) {
   const video = useVideo();
   const hand = room.hand;
   if (!occ) {
@@ -161,12 +182,15 @@ function SeatTile({ seat, w, h, occ, room, now, blocked, winners, moveFrom, onSe
         {hand && hand.buttonSeat === seat && <View style={st.dealer}><Text style={st.dealerText}>D</Text></View>}
       </View>
       <Text numberOfLines={1} style={st.name}>{occ.userId === room.hostId ? '★ ' : ''}{occ.name}</Text>
-      <Text numberOfLines={1} style={[st.stack, status && { color: C.mute }]}>{status ?? chips(occ.stack)}</Text>
+      <View style={st.stackRow}>
+        {!status && <ChipStack amount={occ.stack} size={Math.min(14, w * 0.14)} maxPerStack={h > 120 ? 5 : 3} />}
+        <Text numberOfLines={1} style={[st.stack, status && { color: C.mute }]}>{status ?? chips(occ.stack)}</Text>
+      </View>
       <View style={st.tileBottom}>
         {hp && hp.cardCount > 0 && (
           <View style={st.minis}>
             {(shown ?? Array(hp.cardCount).fill(null)).map((c: string | null, i: number) => (
-              <Card key={i} card={c} w={miniW} style={{ marginRight: shown ? 2 : -miniW * 0.35 }} />
+              <FlipCard key={i} delay={i * 120} card={c} w={miniW} style={{ marginRight: shown ? 2 : -miniW * 0.35 }} highlight={!!c && winCards.has(c)} />
             ))}
           </View>
         )}
@@ -178,7 +202,7 @@ function SeatTile({ seat, w, h, occ, room, now, blocked, winners, moveFrom, onSe
   );
 }
 
-function HeroSeat({ room, now, winners, me, w, h, onSeatPress, onDiscard }: Common & { me: SeatView; w: number; h: number; onDiscard?(c: string): void }) {
+function HeroSeat({ room, now, winners, winCards, me, w, h, onSeatPress, onDiscard }: Common & { me: SeatView; w: number; h: number; onDiscard?(c: string): void }) {
   const hand = room.hand;
   const hp = hand?.players.find((p) => p.playerId === me.userId);
   const cardW = Math.min(84, (h - 22) / 1.4, w * 0.2);
@@ -191,7 +215,7 @@ function HeroSeat({ room, now, winners, me, w, h, onSeatPress, onDiscard }: Comm
       <View style={st.heroCards}>
         {hp?.cards?.length ? hp.cards.map((c, i) => (
           <Pressable key={c} disabled={!discarding} onPress={() => onDiscard?.(c)} style={{ marginRight: discarding ? 8 : -cardW * 0.12, transform: [{ rotate: `${(i - (hp.cards!.length - 1) / 2) * 5}deg` }] }}>
-            <Card card={c} w={cardW} dim={hp.folded} style={discarding ? { borderWidth: 3, borderColor: C.gold } : undefined} />
+            <FlipCard flipOnMount delay={i * 160} card={c} w={cardW} dim={hp.folded} highlight={winCards.has(c)} style={discarding ? { borderWidth: 3, borderColor: C.gold } : undefined} />
           </Pressable>
         )) : (
           <Text style={st.heroWait}>{room.status === 'lobby' ? 'Your cards show here' : hand ? 'Sitting this hand out' : 'Next hand soon'}</Text>
@@ -202,7 +226,10 @@ function HeroSeat({ room, now, winners, me, w, h, onSeatPress, onDiscard }: Comm
           {hand && hand.buttonSeat === me.seat && <View style={[st.dealer, { position: 'relative', top: 0, right: 0 }]}><Text style={st.dealerText}>D</Text></View>}
           <Text numberOfLines={1} style={[st.name, { fontSize: 16, flexShrink: 1 }]}>{me.userId === room.hostId ? '★ ' : ''}{me.name} (you)</Text>
         </View>
-        <Text style={[st.stack, { fontSize: 18 }]}>{chips(me.stack)}</Text>
+        <View style={[st.stackRow, { justifyContent: 'flex-start', marginTop: 2 }]}>
+          <ChipStack amount={me.stack} size={20} maxPerStack={7} />
+          <Text style={[st.stack, { fontSize: 18 }]}>{chips(me.stack)}</Text>
+        </View>
         {status && <Text style={st.heroStatus}>{status}</Text>}
         {hp && hp.committed > 0 && <Bet amount={hp.committed} big />}
         {handName ? <Text style={[st.handName, { position: 'relative', marginTop: 4 }]}>{handName}</Text> : null}
@@ -232,6 +259,7 @@ const st = StyleSheet.create({
   fill: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
   name: { color: C.ink, fontWeight: '800', fontSize: 13, marginTop: 3, maxWidth: '100%' },
   stack: { color: C.gold, fontWeight: '800', fontSize: 13 },
+  stackRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 5 },
   tileBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 3 },
   minis: { flexDirection: 'row' },
   timer: { position: 'absolute', left: 0, bottom: 0, height: 4 },
@@ -250,6 +278,10 @@ const st = StyleSheet.create({
   potPill: { backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 3, marginBottom: 6, borderWidth: 1, borderColor: 'rgba(232,185,49,0.5)' },
   potText: { color: C.gold, fontWeight: '900', fontSize: 14 },
   board: { flexDirection: 'row', justifyContent: 'center' },
+  winBox: { alignItems: 'center', marginTop: 6, paddingHorizontal: 12, backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 12, paddingVertical: 4, maxWidth: '92%' },
+  winMain: { color: C.gold, fontWeight: '900', fontSize: 15 },
+  winSide: { color: C.gold, fontWeight: '700', fontSize: 12 },
+  winHand: { color: '#fff', fontWeight: '800', fontSize: 14 },
   banner: { color: C.gold, fontWeight: '800', fontSize: 13, textAlign: 'center', marginTop: 6, paddingHorizontal: 16, textShadowColor: '#000', textShadowRadius: 4 },
   hero: { marginHorizontal: GAP, borderRadius: 16, backgroundColor: 'rgba(8,40,26,0.92)', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, overflow: 'hidden' },
   heroCards: { flexDirection: 'row', alignItems: 'center', minWidth: '45%' },

@@ -265,3 +265,9 @@ test('bots of every style finish thousands of hands with legal actions only', ()
   assert.ok(rate('aggressive', 'raise') + rate('aggressive', 'bet') + rate('aggressive', 'allin') > rate('cautious', 'raise') + rate('cautious', 'bet') + rate('cautious', 'allin'), JSON.stringify(counts));
   assert.ok(rate('loose', 'fold') < rate('cautious', 'fold'), JSON.stringify(counts));
 });
+
+test('best five cards for the winning hand', async () => {
+  const { bestFive } = await import('../src/cards');
+  assert.deepEqual(bestFive(['Ah', 'Kh', 'Qh', 'Jh', 'Th', '2c', '3d']).sort(), ['Ah', 'Jh', 'Kh', 'Qh', 'Th'].sort());
+  assert.equal(evaluate(bestFive(['2c', '2d', '2h', '9s', '9d', 'Kc', 'Ks'])), evaluate(['2c', '2d', '2h', 'Kc', 'Ks']));
+});

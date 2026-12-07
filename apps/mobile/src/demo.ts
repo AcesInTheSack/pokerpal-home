@@ -21,7 +21,7 @@ export function demoRoom(kind: string): RoomView {
   } as RoomView['settings'];
   const base = {
     id: 'demo', code: 'K7QX2M', hostId: lobby ? 'u0' : 'u2', settings, pausePending: false, seats, watchers: [], handNo: 14,
-    actionDeadline: null, discardDeadline: null, nextHandAt: null,
+    actionDeadline: null, discardDeadline: null, nextHandAt: null, heldBy: null,
     blinds: tourney
       ? { smallBlind: 15, bigBlind: 30, level: 2, msLeftInLevel: 462_000, next: { level: 3, smallBlind: 20, bigBlind: 40 } }
       : { smallBlind: 10, bigBlind: 20, level: 1, msLeftInLevel: null, next: null }, standings: null,
@@ -52,7 +52,7 @@ export function demoRoom(kind: string): RoomView {
       lastAction: null,
       result: showdown ? {
         board, pots: [{ amount: 1880, eligible: ['u0', 'u2'], winners: ['u0'], hand: 'Flush, Ace high' }],
-        shown: { u0: ['Ah', 'Kh'], u2: ['Qs', 'Qd'] }, handNames: { u0: 'Flush, Ace high', u2: 'Three Queens' },
+        shown: { u0: ['Ah', 'Kh'], u2: ['Qs', 'Qd'] }, handNames: { u0: 'Flush, Ace high', u2: 'Three Queens' }, best: { u0: ['Ah', 'Kh', 'Qh', 'Th', '7h'], u2: ['Qs', 'Qd', 'Qh', 'Th', '7h'] },
         net: {}, finalStacks: {}, stats: {}, showdown: true,
       } : null,
     },

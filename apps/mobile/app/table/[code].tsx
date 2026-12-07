@@ -171,6 +171,14 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
             )}
           </View>
         )}
+        {room.status === 'running' && room.nextHandAt && hand?.phase === 'complete' && me && (
+          <View style={[st.dockRow, { alignItems: 'center' }]}>
+            <Text style={[st.lobbyText, { flex: 1, textAlign: 'left' }]}>
+              Next hand in {Math.max(0, Math.ceil((room.nextHandAt - now) / 1000))}s{room.heldBy ? ` · held by ${room.heldBy}` : ''}
+            </Text>
+            <Button small title="Hold, I'm looking" kind="secondary" onPress={() => send({ t: 'hold' })} />
+          </View>
+        )}
         <View style={st.dockRow}>
           {room.status === 'running' && isHost && !room.settings.autoDeal && (!hand || hand.phase === 'complete') && (
             <Button small title="Deal next hand" onPress={() => send({ t: 'deal' })} style={st.flex} />

@@ -11,7 +11,7 @@
  * - Odd chips in a split pot go to the first winner left of the button.
  * - Cards speak: every live hand is turned face up at showdown.
  */
-import { type Card, describe, evaluate } from './cards';
+import { type Card, bestFive, describe, evaluate } from './cards';
 
 export type GameType = 'NLHE' | 'LHE' | 'PINEAPPLE' | 'CRAZY_PINEAPPLE';
 export type Street = 'preflop' | 'flop' | 'turn' | 'river';
@@ -106,6 +106,8 @@ export interface HandResult {
   pots: PotResult[];
   shown: Record<string, Card[]>;
   handNames: Record<string, string>;
+  /** The five cards that make each shown hand (for highlighting the winner's hand). */
+  best: Record<string, Card[]>;
   net: Record<string, number>;
   finalStacks: Record<string, number>;
   stats: Record<string, PlayerStats>;
@@ -421,6 +423,7 @@ export class Hand {
     const showdown = live.length > 1;
     const shown: Record<string, Card[]> = {};
     const handNames: Record<string, string> = {};
+    const best: Record<string, Card[]> = {};
     const scores = new Map<string, number>();
     if (showdown) {
       // Deal out any missing board cards (everyone all in).
@@ -434,6 +437,7 @@ export class Hand {
         scores.set(p.playerId, s);
         shown[p.playerId] = p.hole.slice();
         handNames[p.playerId] = describe(s);
+        best[p.playerId] = bestFive([...p.hole, ...this.board]);
         p.stats.showdown = true;
         this.log.push({ t: 'show', playerId: p.playerId, cards: p.hole.slice(), hand: handNames[p.playerId] });
       }
@@ -466,7 +470,7 @@ export class Hand {
       stats[p.playerId] = { ...p.stats };
       p.committed = 0;
     }
-    this.result = { board: this.board.slice(), pots, shown, handNames, net, finalStacks, stats, showdown };
+    this.result = { board: this.board.slice(), pots, shown, handNames, best, net, finalStacks, stats, showdown };
   }
 
   private distFromButton(p: PlayerState) {

@@ -28,6 +28,11 @@ export const config = {
   botThinkMs: Number(env.BOT_THINK_MS ?? 900),
   /** Pause between hands, in ms. */
   betweenHandsMs: Number(env.BETWEEN_HANDS_MS ?? 5000),
+  /** Pause after a showdown so everyone sees the winning hand. */
+  showdownMs: Number(env.SHOWDOWN_MS ?? 9000),
+  /** Each tap of "Hold" adds this much, up to maxHoldMs past the normal deal time. */
+  holdMs: Number(env.HOLD_MS ?? 15000),
+  maxHoldMs: Number(env.MAX_HOLD_MS ?? 60000),
 };
 
 if (process.env.NODE_ENV === 'production' && config.sessionSecret.startsWith('dev-only')) {

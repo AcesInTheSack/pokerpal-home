@@ -105,3 +105,23 @@ export function describe(score: number): string {
     default: return t === 12 ? 'Royal flush' : `Straight flush, ${SINGLE[t]} high`;
   }
 }
+
+/** The five cards (out of 5 to 7) that make the best hand. */
+export function bestFive(cards: Card[]): Card[] {
+  if (cards.length <= 5) return cards.slice();
+  let bestScore = -1, bestCards: Card[] = [];
+  const n = cards.length;
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+    const five = cards.filter((_, i) => i !== a && i !== b);
+    if (five.length === 5) {
+      const sc = evaluate(five);
+      if (sc > bestScore) { bestScore = sc; bestCards = five; }
+    } else {
+      // 7+ cards beyond two removals: recurse on the remaining set.
+      const sub = bestFive(five);
+      const sc = evaluate(sub);
+      if (sc > bestScore) { bestScore = sc; bestCards = sub; }
+    }
+  }
+  return bestCards;
+}

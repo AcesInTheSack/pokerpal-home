@@ -82,6 +82,8 @@ export class Room {
   private actionDeadline: number | null = null;
   private discardDeadline: number | null = null;
   private nextHandAt: number | null = null;
+  private heldBy: string | null = null;
+  private holdUntilMax = 0;
   private turnTimer: NodeJS.Timeout | null = null;
   private dealTimer: NodeJS.Timeout | null = null;
   private hostTimer: NodeJS.Timeout | null = null;
@@ -236,7 +238,7 @@ export class Room {
       seats,
       watchers: [...this.conns.keys()].filter((id) => !this.seatOf(id)).map((id) => ({ userId: id, name: this.names.get(id) ?? 'Player' })),
       hand: handView, handNo: this.handNo,
-      actionDeadline: this.actionDeadline, discardDeadline: this.discardDeadline, nextHandAt: this.nextHandAt,
+      actionDeadline: this.actionDeadline, discardDeadline: this.discardDeadline, nextHandAt: this.nextHandAt, heldBy: this.heldBy,
       blinds: { ...b, msLeftInLevel: msLeft, next },
       standings: this.standings,
       you: { userId, seat: this.seatOf(userId)?.seat ?? null, isHost: userId === this.hostId },
@@ -322,6 +324,7 @@ export class Room {
         return;
       case 'settings': this.requireHost(userId); return this.updateSettings(msg.settings);
       case 'addBot': this.requireHost(userId); return this.addBot(msg.style, msg.seat);
+      case 'hold': return this.hold(userId);
       case 'removeBot': this.requireHost(userId); return this.removeBot(msg.userId);
     }
   }
@@ -519,14 +522,32 @@ export class Room {
     return this.settings.mode === 'tournament' ? true : !s.sittingOut;
   }
 
-  private scheduleDeal() {
+  private scheduleDeal(delay?: number) {
     if (this.dealTimer || this.status !== 'running' || this.handLive()) return;
-    this.nextHandAt = Date.now() + config.betweenHandsMs;
+    // After a showdown, leave time for everyone to see who won and with what.
+    const ms = delay ?? (this.hand?.result?.showdown ? config.showdownMs : config.betweenHandsMs);
+    if (delay === undefined) { this.heldBy = null; this.holdUntilMax = Date.now() + ms + config.maxHoldMs; }
+    this.nextHandAt = Date.now() + ms;
     this.dealTimer = setTimeout(() => {
       this.dealTimer = null;
       this.nextHandAt = null;
+      this.heldBy = null;
       if (this.status === 'running' && !this.handLive()) this.dealHand();
-    }, config.betweenHandsMs);
+    }, ms);
+  }
+
+  /** Anyone seated can ask for more time to look at the last hand before the next deal. */
+  private hold(userId: string) {
+    const s = this.seatOf(userId);
+    if (!s) throw new Error('Only players at the table can hold the deal');
+    if (!this.dealTimer || !this.nextHandAt) return;
+    clearTimeout(this.dealTimer);
+    this.dealTimer = null;
+    const until = Math.min(this.holdUntilMax, Math.max(this.nextHandAt, Date.now()) + config.holdMs);
+    this.heldBy = s.name;
+    this.scheduleDeal(Math.max(0, until - Date.now()));
+    this.heldBy = s.name;
+    this.broadcast();
   }
 
   private dealHand(firstHand = false): void {

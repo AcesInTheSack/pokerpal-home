@@ -85,6 +85,8 @@ export interface RoomView {
   discardDeadline: number | null;
   /** Epoch ms when the next hand deals (auto-deal). */
   nextHandAt: number | null;
+  /** Name of the player who held the deal to look at the last hand. */
+  heldBy: string | null;
   blinds: { smallBlind: number; bigBlind: number; level: number; msLeftInLevel: number | null; next: BlindLevel | null };
   standings: { userId: string; name: string; place: number }[] | null;
   you: { userId: string; seat: number | null; isHost: boolean };
@@ -109,6 +111,7 @@ export type ClientMessage =
   | { t: 'shuffleSeats' }
   | { t: 'addBot'; style: 'aggressive' | 'cautious' | 'loose'; seat?: number }
   | { t: 'removeBot'; userId: string }
+  | { t: 'hold' }
   | { t: 'settings'; settings: Partial<RoomSettings> }
   | { t: 'ping' };
 

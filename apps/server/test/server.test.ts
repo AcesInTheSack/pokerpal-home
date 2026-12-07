@@ -11,6 +11,7 @@ process.on('uncaughtException', (e) => console.log('UNCAUGHT', e.stack));
 process.env.DEV_AUTH = '1';
 process.env.DB_PATH = join(mkdtempSync(join(tmpdir(), 'pp-')), 'test.db');
 process.env.BETWEEN_HANDS_MS = '50';
+process.env.SHOWDOWN_MS = '50';
 process.env.HOST_GRACE_SECONDS = '1';
 process.env.DISCONNECTED_ACTION_MS = '300';
 process.env.BOT_THINK_MS = '5';
