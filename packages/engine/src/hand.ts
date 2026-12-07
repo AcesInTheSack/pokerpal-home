@@ -553,4 +553,8 @@ export class Hand {
   }
 }
 
-export type HandHistory = ReturnType<Hand['history']>;
+export type HandHistory = ReturnType<Hand['history']> & {
+  /** Display names at the time of the hand (bots included), and each bot's style. */
+  names?: Record<string, string>;
+  bots?: Record<string, string>;
+};

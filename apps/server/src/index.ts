@@ -68,6 +68,12 @@ route('POST', '/games', ({ user, body }) => {
 route('GET', '/games', ({ user }) => db.gamesForUser(user!.id).map((g) => ({
   id: g.id, code: g.code, status: g.status, settings: JSON.parse(g.settings), updatedAt: g.updated_at, isHost: g.host_id === user!.id, crewId: g.crew_id,
 })));
+// Hand-by-hand record of a game for anyone who played in it: actions, bets, board and shown cards.
+route('GET', '/games/:code/hands', ({ user, params }) => {
+  const room = getRoom(params.code) ?? fail(404, 'No game with that code');
+  if (!room.hasMember(user!.id) && !db.isGamePlayer(room.id, user!.id)) fail(403, 'You are not in that game');
+  return db.handsForGame(room.id, user!.id);
+});
 route('GET', '/games/:code', ({ params }) => {
   const room = getRoom(params.code) ?? fail(404, 'No game with that code');
   return {

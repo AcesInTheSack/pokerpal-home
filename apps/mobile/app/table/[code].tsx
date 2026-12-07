@@ -12,6 +12,7 @@ import { TableView } from '../../src/components/TableView';
 import { ActionPanel } from '../../src/components/ActionPanel';
 import { Button, Loading } from '../../src/components/ui';
 import { BlindSchedule } from '../../src/components/BlindSchedule';
+import { LastHandSheet } from '../../src/components/LastHand';
 import { api } from '../../src/api';
 import { LINK_HOST } from '../../src/config';
 import { C, chips } from '../../src/theme';
@@ -54,6 +55,7 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
   const video = useVideo();
   const [menu, setMenu] = useState(false);
   const [blindsOpen, setBlindsOpen] = useState(initialBlindsOpen);
+  const [lastOpen, setLastOpen] = useState(false);
   const [player, setPlayer] = useState<SeatView | null>(null);
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const isHost = room.you.isHost;
@@ -134,6 +136,7 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
         <View style={st.topRow}>
           <Pressable onPress={() => setMenu(true)} style={st.iconBtn} accessibilityLabel="Game menu"><Text style={st.icon}>☰</Text></Pressable>
           <Text style={st.title} numberOfLines={1}>{room.settings.name} · {room.code}</Text>
+          {room.lastHand && <Pressable onPress={() => setLastOpen(true)} style={[st.iconBtn, { width: 'auto', paddingHorizontal: 10 }]} accessibilityLabel="Last hand"><Text style={[st.icon, { fontSize: 13, fontWeight: '800' }]}>↺ Last hand</Text></Pressable>}
           <Pressable onPress={snap} style={st.iconBtn} accessibilityLabel="Take a screenshot"><Text style={st.icon}>📸</Text></Pressable>
           {video.status && <Text style={st.videoStatus}>{video.status}</Text>}
           {video.available && me && (
@@ -213,6 +216,7 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
       {room.status === 'paused' && <PausedOverlay room={room} onResume={() => send({ t: 'resume' })} onHome={() => router.replace('/')} onEnd={() => confirmEnd(() => send({ t: 'end' }))} />}
       {room.status === 'finished' && <FinishedOverlay room={room} onHome={() => router.replace('/')} />}
 
+      <LastHandSheet hand={room.lastHand} visible={lastOpen} onClose={() => setLastOpen(false)} />
       <BlindsSheet visible={blindsOpen} room={room} msLeft={msLeft} onClose={() => setBlindsOpen(false)} />
       <GameMenu
         visible={menu} room={room} onClose={() => setMenu(false)} send={send} invite={invite} onBlinds={() => setBlindsOpen(true)}

@@ -1,6 +1,6 @@
 /** Types shared by the game server and the iOS app. */
 import type { Card } from './cards';
-import type { Action, GameType, HandView } from './hand';
+import type { Action, GameType, HandEvent, HandView } from './hand';
 
 export type GameMode = 'points' | 'tournament';
 /** What happens to a player who is missing when a saved game resumes. */
@@ -66,6 +66,21 @@ export interface SeatView {
   finishPlace: number | null;
 }
 
+/** The hand that just finished, as everyone at the table may see it: the board, the actions,
+ *  and only the cards that were shown at showdown (never folded or mucked cards). */
+export interface LastHandView {
+  handNo: number;
+  gameType: GameType;
+  smallBlind: number;
+  bigBlind: number;
+  buttonSeat: number;
+  board: Card[];
+  players: { seat: number; playerId: string; name: string; startStack: number; net: number; shown: Card[] | null; handName: string | null }[];
+  pots: { amount: number; winners: string[]; hand?: string; returned?: boolean }[];
+  log: HandEvent[];
+  showdown: boolean;
+}
+
 export interface BlindLevel { level: number; smallBlind: number; bigBlind: number }
 
 export interface RoomView {
@@ -89,6 +104,7 @@ export interface RoomView {
   heldBy: string | null;
   blinds: { smallBlind: number; bigBlind: number; level: number; msLeftInLevel: number | null; next: BlindLevel | null };
   standings: { userId: string; name: string; place: number }[] | null;
+  lastHand: LastHandView | null;
   you: { userId: string; seat: number | null; isHost: boolean };
   crewId: string | null;
 }

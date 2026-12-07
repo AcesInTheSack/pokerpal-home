@@ -6,7 +6,7 @@
 import { randomInt } from 'node:crypto';
 import {
   BOT_STYLES, Hand, blindSchedule, botAction, botName, fullDeck, shuffle,
-  type BotStyle, type ClientMessage, type HandHistory, type RoomSettings, type RoomStatus, type RoomView, type SeatView,
+  type BotStyle, type ClientMessage, type HandHistory, type RoomSettings, type RoomStatus, type RoomView, type SeatView, type LastHandView,
 } from '@pokerpal/engine';
 import { config } from './config';
 
@@ -83,6 +83,7 @@ export class Room {
   private discardDeadline: number | null = null;
   private nextHandAt: number | null = null;
   private heldBy: string | null = null;
+  private lastHand: LastHandView | null = null;
   private holdUntilMax = 0;
   private turnTimer: NodeJS.Timeout | null = null;
   private dealTimer: NodeJS.Timeout | null = null;
@@ -238,7 +239,7 @@ export class Room {
       seats,
       watchers: [...this.conns.keys()].filter((id) => !this.seatOf(id)).map((id) => ({ userId: id, name: this.names.get(id) ?? 'Player' })),
       hand: handView, handNo: this.handNo,
-      actionDeadline: this.actionDeadline, discardDeadline: this.discardDeadline, nextHandAt: this.nextHandAt, heldBy: this.heldBy,
+      actionDeadline: this.actionDeadline, discardDeadline: this.discardDeadline, nextHandAt: this.nextHandAt, heldBy: this.heldBy, lastHand: this.lastHand,
       blinds: { ...b, msLeftInLevel: msLeft, next },
       standings: this.standings,
       you: { userId, seat: this.seatOf(userId)?.seat ?? null, isHost: userId === this.hostId },
@@ -658,7 +659,25 @@ export class Room {
     const h = this.hand!;
     const r = h.result!;
     for (const s of this.seats) if (s.userId in r.finalStacks) s.stack = r.finalStacks[s.userId];
-    this.hooks.handDone(this, h.history());
+    const history = h.history();
+    const names: Record<string, string> = {}, bots: Record<string, string> = {};
+    for (const p of history.players) {
+      const seat = this.seatOf(p.playerId);
+      names[p.playerId] = seat?.name ?? this.names.get(p.playerId) ?? 'Player';
+      if (seat?.bot) bots[p.playerId] = seat.bot;
+    }
+    // Full record (every card) is kept on the server for later analysis; players only ever get redacted views.
+    this.hooks.handDone(this, { ...history, names, bots });
+    this.lastHand = {
+      handNo: history.handNo, gameType: history.gameType, smallBlind: history.smallBlind, bigBlind: history.bigBlind,
+      buttonSeat: history.buttonSeat, board: history.board, showdown: r.showdown,
+      players: history.players.map((p) => ({
+        seat: p.seat, playerId: p.playerId, name: names[p.playerId], startStack: p.startStack, net: r.net[p.playerId] ?? 0,
+        shown: r.shown[p.playerId] ?? null, handName: r.handNames[p.playerId] ?? null,
+      })),
+      pots: r.pots.map((p) => ({ amount: p.amount, winners: p.winners, hand: p.hand, returned: p.returned })),
+      log: history.log, // public events only: posts, actions, board cards, shown hands, awards
+    };
 
     if (this.settings.mode === 'tournament') {
       // Players knocked out in the same hand: the one who started the hand with more chips finishes higher (TDA).

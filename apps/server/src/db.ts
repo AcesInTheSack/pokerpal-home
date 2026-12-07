@@ -189,6 +189,14 @@ export function handsForUser(userId: string, gameId: string | null, limit = 50) 
   return rows.map((r) => ({ id: r.id, gameId: r.game_id, handNo: r.hand_no, createdAt: r.created_at, net: r.net, history: redactHistory(JSON.parse(r.history), userId) }));
 }
 
+export const isGamePlayer = (gameId: string, userId: string) => !!db.prepare('SELECT 1 FROM game_players WHERE game_id = ? AND user_id = ?').get(gameId, userId);
+
+/** Every hand of one game, oldest first, as the given player may see it (for review and export). */
+export function handsForGame(gameId: string, viewerId: string) {
+  const rows = db.prepare('SELECT id, hand_no, history, created_at FROM hands WHERE game_id = ? ORDER BY hand_no').all(gameId) as { id: string; hand_no: number; history: string; created_at: number }[];
+  return rows.map((r) => ({ id: r.id, handNo: r.hand_no, createdAt: r.created_at, history: redactHistory(JSON.parse(r.history), viewerId) }));
+}
+
 /** A player sees their own cards and cards shown at showdown, never other players' mucked cards. */
 function redactHistory(h: HandHistory, userId: string) {
   const shown = h.result?.shown ?? {};
