@@ -62,8 +62,8 @@ const config: ExpoConfig = {
     googleWebClientId: env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '',
     devAuth: env.EXPO_PUBLIC_DEV_AUTH === '1',
     demo: env.EXPO_PUBLIC_DEMO === '1',
-    // Live video is paused while the core game is polished; set EXPO_PUBLIC_VIDEO=1 to turn it back on.
-    video: env.EXPO_PUBLIC_VIDEO === '1',
+    // Live video at the table (LiveKit). Set EXPO_PUBLIC_VIDEO=0 to build without it.
+    video: env.EXPO_PUBLIC_VIDEO !== '0',
     eas: env.EAS_PROJECT_ID ? { projectId: env.EAS_PROJECT_ID } : undefined,
   },
 };

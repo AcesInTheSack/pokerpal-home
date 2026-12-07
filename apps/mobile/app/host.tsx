@@ -69,6 +69,7 @@ export default function Host() {
       <Segmented<string> label="When a saved game resumes, absent players…" value={st.absentPolicy} onChange={(v) => set('absentPolicy', v as any)}
         options={[{ value: 'blindOut', label: 'Blind out (default)' }, { value: 'freeze', label: 'Freeze their stack' }]} />
       <Row label="Deal hands automatically" value={st.autoDeal} onChange={(v) => set('autoDeal', v)} />
+      <Row label="After a showdown, wait for my Next hand" value={st.hostNextHand !== false} onChange={(v) => set('hostNextHand', v)} />
       {crews.length > 0 && (
         <Segmented<string> label="Crew (for the leaderboard)" value={crewId} onChange={setCrewId}
           options={[{ value: '', label: 'None' }, ...crews.map((c) => ({ value: c.id, label: c.name }))]} />

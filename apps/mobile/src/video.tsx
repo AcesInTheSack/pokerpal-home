@@ -3,7 +3,7 @@
  * through FaceTime. Players you blocked are hidden and silenced on your phone.
  */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Text, View, type ViewStyle } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import {
   AudioSession, LiveKitRoom, VideoTrack, isTrackReference, useLocalParticipant, useRemoteParticipants, useSpeakingParticipants, useTracks,
   type TrackReference,
@@ -99,10 +99,10 @@ function Inner({ children, status, blocked }: { children: ReactNode; status: str
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-/** A player's camera, or their initials when the camera is off. */
-export function SeatVideo({ userId, name, isMe, isBot, style }: { userId: string; name: string; isMe: boolean; isBot?: boolean; style: ViewStyle }) {
+/** A player's camera, or their initials when the camera is off. `still` never shows the camera. */
+export function SeatVideo({ userId, name, isMe, isBot, style, still }: { userId: string; name: string; isMe: boolean; isBot?: boolean; style: ViewStyle; still?: boolean }) {
   const { tracks } = useVideo();
-  const ref = tracks.get(userId);
+  const ref = still ? undefined : tracks.get(userId);
   if (ref) return <VideoTrack trackRef={ref} style={style} objectFit="cover" mirror={isMe} />;
   const initials = name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   return (
@@ -111,3 +111,35 @@ export function SeatVideo({ userId, name, isMe, isBot, style }: { userId: string
     </View>
   );
 }
+
+/** Height of the camera strip along the bottom of the table screen. */
+export const VIDEO_STRIP_H = VIDEO ? 104 : 0;
+
+/**
+ * Everyone's camera in a row along the bottom of the screen, you first. People with their camera
+ * off show initials; bots aren't here (they have no camera). Blocked players are left out.
+ */
+export function VideoStrip({ people, me, blocked }: { people: { userId: string; name: string }[]; me: string; blocked: string[] }) {
+  const { speaking, status } = useVideo();
+  if (!VIDEO) return null;
+  const list = [...people.filter((p) => p.userId === me), ...people.filter((p) => p.userId !== me && !blocked.includes(p.userId))];
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ height: VIDEO_STRIP_H, flexGrow: 0 }} contentContainerStyle={vs.row}>
+      {list.length === 0 && <Text style={vs.note}>{status ?? 'Cameras show here'}</Text>}
+      {list.map((p) => (
+        <View key={p.userId} style={[vs.tile, speaking.has(p.userId) && vs.speaking]}>
+          <SeatVideo userId={p.userId} name={p.name} isMe={p.userId === me} style={StyleSheet.absoluteFill as ViewStyle} />
+          <Text style={vs.name} numberOfLines={1}>{p.userId === me ? 'You' : p.name}</Text>
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+const vs = StyleSheet.create({
+  row: { paddingHorizontal: 8, gap: 6, alignItems: 'center' },
+  tile: { width: 72, height: 96, borderRadius: 12, overflow: 'hidden', borderWidth: 2, borderColor: 'rgba(255,255,255,0.15)', backgroundColor: '#1d4a37' },
+  speaking: { borderColor: '#e8b931' },
+  name: { position: 'absolute', left: 0, right: 0, bottom: 0, color: '#fff', fontSize: 11, fontWeight: '800', textAlign: 'center', backgroundColor: 'rgba(0,0,0,0.55)', paddingVertical: 2 },
+  note: { color: 'rgba(255,255,255,0.6)', fontSize: 13, fontStyle: 'italic' },
+});

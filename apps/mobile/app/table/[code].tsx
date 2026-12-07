@@ -7,7 +7,7 @@ import { captureScreen } from 'react-native-view-shot';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BOT_STYLES, GAME_NAMES, type BotStyle, type RoomView, type SeatView } from '@pokerpal/engine';
 import { useNow, useTable } from '../../src/useTable';
-import { VideoProvider, useVideo } from '../../src/video';
+import { VIDEO_STRIP_H, VideoProvider, VideoStrip, useVideo } from '../../src/video';
 import { TableView } from '../../src/components/TableView';
 import { ActionPanel } from '../../src/components/ActionPanel';
 import { Button, Loading } from '../../src/components/ui';
@@ -65,7 +65,7 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
   // The table takes the left part of the screen; actions live in a column on the right.
   // Portrait: top bar, the table, then a dock for your actions at the bottom.
   const W = width - insets.left - insets.right;
-  const H = height - insets.top - insets.bottom - TOP_H - DOCK_H;
+  const H = height - insets.top - insets.bottom - TOP_H - DOCK_H - VIDEO_STRIP_H;
 
   // Screenshot of the table (say, a royal flush) straight to the share sheet: save, text, post.
   const snap = useCallback(async () => {
@@ -186,12 +186,23 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
             )}
           </View>
         )}
+        {room.status === 'running' && room.waitingForHost && hand?.phase === 'complete' && (
+          <View style={[st.dockRow, { alignItems: 'center' }]}>
+            {isHost ? (
+              <Button title="Next hand ▶" onPress={() => send({ t: 'deal' })} style={st.flex} />
+            ) : (
+              <Text style={[st.lobbyText, { flex: 1 }]}>Take a look. The host deals the next hand.</Text>
+            )}
+          </View>
+        )}
         {room.status === 'running' && room.nextHandAt && hand?.phase === 'complete' && me && (
           <View style={[st.dockRow, { alignItems: 'center' }]}>
             <Text style={[st.lobbyText, { flex: 1, textAlign: 'left' }]}>
               Next hand in {Math.max(0, Math.ceil((room.nextHandAt - now) / 1000))}s{room.heldBy ? ` · held by ${room.heldBy}` : ''}
             </Text>
-            <Button small title="Hold, I'm looking" kind="secondary" onPress={() => send({ t: 'hold' })} />
+            {isHost
+              ? <Button small title="Next hand ▶" onPress={() => send({ t: 'deal' })} />
+              : <Button small title="Hold, I'm looking" kind="secondary" onPress={() => send({ t: 'hold' })} />}
           </View>
         )}
         <View style={st.dockRow}>
@@ -204,6 +215,9 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
           {me?.sittingOut && room.status !== 'finished' && <Button small title="I'm back" onPress={() => send({ t: 'sitIn' })} style={st.flex} />}
         </View>
       </View>
+
+      {/* Cameras along the bottom */}
+      <VideoStrip people={room.seats.filter((x) => !x.isBot).map((x) => ({ userId: x.userId, name: x.name }))} me={room.you.userId} blocked={blocked} />
 
       {moveFrom && (
         <View style={st.toast}><Text style={st.toastText}>Tap a seat to move {room.seats.find((s) => s.userId === moveFrom)?.name}. </Text>
@@ -297,6 +311,7 @@ function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds, onA
             {me?.sittingOut && item("I'm back", () => send({ t: 'sitIn' }))}
             {isHost && room.status === 'running' && item(room.pausePending ? 'Pausing after this hand…' : 'Pause and save game', () => send({ t: 'pause' }))}
             {isHost && room.status === 'paused' && item('Resume game', () => send({ t: 'resume' }))}
+            {isHost && item(s.hostNextHand !== false ? 'After a showdown: deal on a timer' : 'After a showdown: wait for my Next hand', () => send({ t: 'settings', settings: { hostNextHand: s.hostNextHand === false } }))}
             {isHost && room.status !== 'lobby' && item(s.autoDeal ? 'Turn off auto-deal (I press Deal)' : 'Turn on auto-deal', () => send({ t: 'settings', settings: { autoDeal: !s.autoDeal } }))}
             {isHost && item(`Absent players on resume: ${s.absentPolicy === 'freeze' ? 'Freeze' : 'Blind out'} (change)`, () => send({ t: 'settings', settings: { absentPolicy: s.absentPolicy === 'freeze' ? 'blindOut' : 'freeze' } }))}
             {isHost && item(`Action timer: ${s.actionSeconds}s (change)`, () => send({ t: 'settings', settings: { actionSeconds: s.actionSeconds >= 60 ? 15 : s.actionSeconds + 15 } }))}

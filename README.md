@@ -146,6 +146,11 @@ stays out of the repo, and the build is uploaded to Play Console by hand, like T
 
 ## Backlog (not in 1.0)
 
+- **Next build:** Five-Card Stud, Seven-Card Stud and HORSE.
+- **Next build:** swipe to delete a saved game on the home page. Two leaderboards, Points (cash style) and Tournaments.
+  Deleting a Points game removes it from the list but keeps its results on the Points leaderboard and keeps its hand history.
+  Deleting a Tournament wipes its results from the Tournament leaderboard.
+
 **Planned for 2.0: HORSE.** A mixed-game option that rotates through Hold'em (Limit), Omaha Hi-Lo
 (eight or better), Razz, Seven-Card Stud and Seven-Card Stud Hi-Lo (eight or better), switching games
 on a fixed schedule (for example every round or every few hands). The host can also pick any one of

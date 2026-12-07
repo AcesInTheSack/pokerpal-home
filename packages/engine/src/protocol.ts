@@ -22,6 +22,8 @@ export interface RoomSettings {
   levelMinutes: number;
   /** Deal the next hand automatically. When false, the host presses Deal each hand. */
   autoDeal: boolean;
+  /** After a showdown, wait for the host to press Next hand, so everyone can see what was played. */
+  hostNextHand: boolean;
 }
 
 export const DEFAULT_SETTINGS: RoomSettings = {
@@ -37,6 +39,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   allowRebuys: true,
   levelMinutes: 15,
   autoDeal: true,
+  hostNextHand: true,
 };
 
 export const GAME_NAMES: Record<GameType, string> = {
@@ -102,6 +105,8 @@ export interface RoomView {
   nextHandAt: number | null;
   /** Name of the player who held the deal to look at the last hand. */
   heldBy: string | null;
+  /** The last hand went to showdown and the next deal waits for the host's Next hand button. */
+  waitingForHost: boolean;
   blinds: { smallBlind: number; bigBlind: number; level: number; msLeftInLevel: number | null; next: BlindLevel | null };
   standings: { userId: string; name: string; place: number }[] | null;
   lastHand: LastHandView | null;

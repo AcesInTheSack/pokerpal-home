@@ -46,12 +46,19 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
   const rows = Math.ceil(n / cols);
 
   // Space: your seat at the bottom, the felt and board in the middle, opponents fill the rest.
-  const heroH = mySeat !== null ? Math.max(118, Math.min(168, H * 0.27)) : 0;
-  const boardW = Math.min(74, (W - 2 * 22 - 4 * 8) / 5);
-  const feltH = boardW * 1.4 + 92;
-  const oppH = Math.max(80, H - heroH - feltH - GAP * 2);
+  const heroH = mySeat !== null ? Math.max(112, Math.min(160, H * 0.26)) : 0;
+  // The board sits inside the rail with room to spare at the rounded ends, so no card is clipped.
+  const boardW = Math.min(70, (W - 2 * GAP - 2 * 9 - 2 * 26 - 4 * 8) / 5);
+  const sidePots = Math.max(0, (result?.pots.filter((p) => !p.returned).length ?? 1) - 1);
+  // Room for the pot, the board and the winner box under it (more lines with side pots).
+  const feltH = boardW * 1.4 + 112 + sidePots * 18;
+  const maxOppH = Math.max(80, H - heroH - feltH - GAP * 2);
   const tileW = (W - 2 * GAP - (cols - 1) * GAP) / cols;
-  const tileH = Math.min(150, (oppH - (rows - 1) * GAP) / rows);
+  const tileH = Math.min(150, (maxOppH - (rows - 1) * GAP) / rows);
+  const oppH = rows * tileH + (rows - 1) * GAP;
+  // Spare height goes between the sections instead of piling up above the opponents.
+  const spare = Math.max(0, H - heroH - feltH - oppH - GAP * 2);
+  const padTop = spare * 0.2, padMid = spare * 0.4;
 
   const winners = new Set(result?.pots.filter((p) => !p.returned).flatMap((p) => p.winners) ?? []);
   // The main pot winner's five cards light up on the board and in their hand.
@@ -69,7 +76,7 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
   return (
     <View style={{ width: W, height: H }}>
       {/* Opponents */}
-      <View style={[st.grid, { height: oppH, paddingHorizontal: GAP, gap: GAP }]}>
+      <View style={[st.grid, { height: oppH, marginTop: padTop, paddingHorizontal: GAP, gap: GAP }]}>
         {Array.from({ length: rows }, (_, r) => (
           <View key={r} style={[st.gridRow, { gap: GAP }]}>
             {order.slice(r * cols, r * cols + cols).map((seat) => (
@@ -80,10 +87,10 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
       </View>
 
       {/* The felt: pot, board (flop, turn, river) and what just happened */}
-      <View style={{ height: feltH, marginTop: GAP, paddingHorizontal: GAP }}>
-        <LinearGradient colors={['#6b4524', '#3b2414', '#22140a']} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={[st.rail, { borderRadius: feltH / 2.4 }]}>
-          <View style={[st.pinstripe, { borderRadius: feltH / 2.4 - 6 }]}>
-            <LinearGradient colors={['#1d9a62', '#127046', '#0a4a2e']} start={{ x: 0.3, y: 0 }} end={{ x: 0.7, y: 1 }} style={[st.felt, { borderRadius: feltH / 2.4 - 8 }]}>
+      <View style={{ height: feltH, marginTop: GAP + padMid, paddingHorizontal: GAP }}>
+        <LinearGradient colors={['#6b4524', '#3b2414', '#22140a']} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={[st.rail, { borderRadius: feltH / 3 }]}>
+          <View style={[st.pinstripe, { borderRadius: feltH / 3 - 6 }]}>
+            <LinearGradient colors={['#1d9a62', '#127046', '#0a4a2e']} start={{ x: 0.3, y: 0 }} end={{ x: 0.7, y: 1 }} style={[st.felt, { borderRadius: feltH / 3 - 8 }]}>
               <Text style={st.feltLogo} pointerEvents="none">POKERPAL</Text>
               <View style={st.potPill}>
                 <Text style={st.potText}>{hand ? `Pot ${chips(hand.phase === 'complete' ? hand.totalPot : hand.pot)}` : room.status === 'lobby' ? 'Waiting to deal' : 'Pot 0'}</Text>
@@ -103,7 +110,7 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
 
       {/* You */}
       {mySeat !== null && me && (
-        <HeroSeat {...common} me={me} h={heroH} w={W} onDiscard={onDiscard} />
+        <HeroSeat {...common} me={me} h={heroH} w={W} onDiscard={onDiscard} top={GAP + padMid} />
       )}
     </View>
   );
@@ -183,7 +190,7 @@ function SeatTile({ seat, w, h, occ, room, now, blocked, winners, winCards, move
     >
       <View style={st.tileTop}>
         <View style={[st.avatar, { width: avatar, height: avatar, borderRadius: avatar / 2 }]}>
-          {blocked.includes(occ.userId) ? <View style={[st.fill, { backgroundColor: '#222' }]} /> : <SeatVideo userId={occ.userId} name={occ.name} isMe={false} isBot={occ.isBot} style={st.fill} />}
+          {blocked.includes(occ.userId) ? <View style={[st.fill, { backgroundColor: '#222' }]} /> : <SeatVideo still userId={occ.userId} name={occ.name} isMe={false} isBot={occ.isBot} style={st.fill} />}
         </View>
         {hand && hand.buttonSeat === seat && <View style={st.dealer}><Text style={st.dealerText}>D</Text></View>}
         {occ.isBot && occ.botStyle && (
@@ -213,19 +220,21 @@ function SeatTile({ seat, w, h, occ, room, now, blocked, winners, winCards, move
   );
 }
 
-function HeroSeat({ room, now, winners, winCards, me, w, h, onSeatPress, onDiscard }: Common & { me: SeatView; w: number; h: number; onDiscard?(c: string): void }) {
+function HeroSeat({ room, now, winners, winCards, me, w, h, top, onSeatPress, onDiscard }: Common & { me: SeatView; w: number; h: number; top: number; onDiscard?(c: string): void }) {
   const hand = room.hand;
   const hp = hand?.players.find((p) => p.playerId === me.userId);
-  const cardW = Math.min(84, (h - 22) / 1.4, w * 0.2);
+  const nCards = Math.max(2, hp?.cards?.length ?? 2);
+  // Cards sit side by side, never covering each other.
+  const cardW = Math.min(84, (h - 22) / 1.4, (w * 0.48) / nCards - 6);
   const discarding = !!(hp?.mustDiscard && onDiscard);
   const status = statusOf(me, hp);
   const handName = hand?.result?.handNames[me.userId];
   const toAct = hand?.toAct === me.userId;
   return (
-    <View style={[st.hero, { height: h, marginTop: GAP, borderColor: toAct || winners.has(me.userId) ? C.gold : 'rgba(255,255,255,0.14)', borderWidth: toAct ? 2.5 : 1 }]}>
+    <View style={[st.hero, { height: h, marginTop: top, borderColor: toAct || winners.has(me.userId) ? C.gold : 'rgba(255,255,255,0.14)', borderWidth: toAct ? 2.5 : 1 }]}>
       <View style={st.heroCards}>
         {hp?.cards?.length ? hp.cards.map((c, i) => (
-          <Pressable key={c} disabled={!discarding} onPress={() => onDiscard?.(c)} style={{ marginRight: discarding ? 8 : -cardW * 0.12, transform: [{ rotate: `${(i - (hp.cards!.length - 1) / 2) * 5}deg` }] }}>
+          <Pressable key={c} disabled={!discarding} onPress={() => onDiscard?.(c)} style={{ marginRight: discarding ? 8 : 6, transform: [{ rotate: `${(i - (hp.cards!.length - 1) / 2) * 3}deg` }] }}>
             <FlipCard flipOnMount delay={i * 160} card={c} w={cardW} dim={hp.folded} highlight={winCards.has(c)} style={discarding ? { borderWidth: 3, borderColor: C.gold } : undefined} />
           </Pressable>
         )) : (
@@ -291,7 +300,7 @@ const st = StyleSheet.create({
   potPill: { backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 3, marginBottom: 6, borderWidth: 1, borderColor: 'rgba(232,185,49,0.5)' },
   potText: { color: C.gold, fontWeight: '900', fontSize: 14 },
   board: { flexDirection: 'row', justifyContent: 'center' },
-  winBox: { alignItems: 'center', marginTop: 6, paddingHorizontal: 12, backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 12, paddingVertical: 4, maxWidth: '92%' },
+  winBox: { alignItems: 'center', marginTop: 8, paddingHorizontal: 12, backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 12, paddingVertical: 4, maxWidth: '92%' },
   winMain: { color: C.gold, fontWeight: '900', fontSize: 15 },
   winSide: { color: C.gold, fontWeight: '700', fontSize: 12 },
   winHand: { color: '#fff', fontWeight: '800', fontSize: 14 },

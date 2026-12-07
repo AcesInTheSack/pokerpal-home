@@ -46,7 +46,7 @@ export function Card({ card, w = 40, slot, dim, style, label, highlight }: {
             <Text style={{ color, fontSize: w * 0.34, fontWeight: '900', lineHeight: w * 0.38 }}>{rankLabel(card[0])}</Text>
             <Text style={{ color, fontSize: w * 0.28, lineHeight: w * 0.32 }}>{glyph}</Text>
           </View>
-          <Text style={{ color, fontSize: w * 0.62, lineHeight: w * 0.7, position: 'absolute', right: w * 0.08, bottom: w * 0.06 }}>{glyph}</Text>
+          <Text style={{ color, fontSize: w * 0.5, lineHeight: w * 0.56, position: 'absolute', right: w * 0.1, bottom: w * 0.08 }}>{glyph}</Text>
         </>
       )}
     </View>

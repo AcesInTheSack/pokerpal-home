@@ -15,6 +15,7 @@ process.env.SHOWDOWN_MS = '50';
 process.env.HOST_GRACE_SECONDS = '1';
 process.env.DISCONNECTED_ACTION_MS = '300';
 process.env.BOT_THINK_MS = '5';
+process.env.HOST_NEXT_HAND = '0';
 
 let server: Server, base = '', wsBase = '';
 before(async () => {
@@ -194,5 +195,28 @@ test('bots: host adds bots of each style, they play hands with the host, host re
   host.auto = false;
   host.send({ t: 'pause' });
   await host.until((x) => x.status === 'paused', 15000);
+  host.ws.close();
+});
+
+test('next hand: after a showdown the deal waits for the host, who presses Next hand', async () => {
+  const h = await signIn('Nexter');
+  const game = await api('/games', h.token, 'POST', { settings: { name: 'Next', gameType: 'NLHE', mode: 'points', smallBlind: 5, bigBlind: 10, startingStack: 500, maxSeats: 2, hostNextHand: true } });
+  const host = new Bot('Nexter', h.token, h.user.id);
+  await host.connect(game.code);
+  host.send({ t: 'sit' });
+  host.send({ t: 'addBot', style: 'loose' });
+  await host.until((x) => x.seats.length === 2);
+  host.auto = true;
+  host.send({ t: 'start' });
+  const waiting = await host.until((x) => x.waitingForHost && x.hand?.phase === 'complete', 30000);
+  assert.ok(waiting.hand!.result!.showdown);
+  assert.equal(waiting.nextHandAt, null, 'no countdown while waiting for the host');
+  const no = waiting.handNo;
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(host.room!.handNo, no, 'nothing dealt until the host says so');
+  host.send({ t: 'deal' });
+  const next = await host.until((x) => x.handNo === no + 1);
+  assert.equal(next.waitingForHost, false);
+  host.auto = false;
   host.ws.close();
 });

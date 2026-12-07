@@ -83,6 +83,7 @@ export class Room {
   private discardDeadline: number | null = null;
   private nextHandAt: number | null = null;
   private heldBy: string | null = null;
+  private waitingForHost = false;
   private lastHand: LastHandView | null = null;
   private holdUntilMax = 0;
   private turnTimer: NodeJS.Timeout | null = null;
@@ -177,6 +178,8 @@ export class Room {
       this.conns.delete(conn.userId);
       if (this.conns.size === 0) this.idleSince = Date.now();
       if (conn.userId === this.hostId) {
+        // Nobody is left to press Next hand: fall back to the showdown timer.
+        if (this.waitingForHost) { this.waitingForHost = false; this.scheduleDeal(config.showdownMs); }
         this.hostTimer = setTimeout(() => this.passHost(), config.hostGraceSeconds * 1000);
       }
     }
@@ -239,7 +242,7 @@ export class Room {
       seats,
       watchers: [...this.conns.keys()].filter((id) => !this.seatOf(id)).map((id) => ({ userId: id, name: this.names.get(id) ?? 'Player' })),
       hand: handView, handNo: this.handNo,
-      actionDeadline: this.actionDeadline, discardDeadline: this.discardDeadline, nextHandAt: this.nextHandAt, heldBy: this.heldBy, lastHand: this.lastHand,
+      actionDeadline: this.actionDeadline, discardDeadline: this.discardDeadline, nextHandAt: this.nextHandAt, heldBy: this.heldBy, waitingForHost: this.waitingForHost, lastHand: this.lastHand,
       blinds: { ...b, msLeftInLevel: msLeft, next },
       standings: this.standings,
       you: { userId, seat: this.seatOf(userId)?.seat ?? null, isHost: userId === this.hostId },
@@ -473,7 +476,7 @@ export class Room {
   }
 
   private updateSettings(patch: Partial<RoomSettings>) {
-    const anytime: (keyof RoomSettings)[] = ['autoDeal', 'actionSeconds', 'absentPolicy', 'name'];
+    const anytime: (keyof RoomSettings)[] = ['autoDeal', 'hostNextHand', 'actionSeconds', 'absentPolicy', 'name'];
     const keys = Object.keys(patch) as (keyof RoomSettings)[];
     if (this.status !== 'lobby' && keys.some((k) => !anytime.includes(k))) throw new Error('Only timer, auto-deal, absent-player and name settings can change after the game starts');
     const next = validateSettings({ ...this.settings, ...patch });
@@ -525,6 +528,15 @@ export class Room {
 
   private scheduleDeal(delay?: number) {
     if (this.dealTimer || this.status !== 'running' || this.handLive()) return;
+    if (delay === undefined && this.waitingForHost) return;
+    // After a showdown the host decides when the next hand starts (Next hand), while they are here.
+    if (delay === undefined && this.hand?.result?.showdown && this.settings.hostNextHand !== false && this.isConnected(this.hostId)) {
+      this.waitingForHost = true;
+      this.nextHandAt = null;
+      this.heldBy = null;
+      this.broadcast();
+      return;
+    }
     // After a showdown, leave time for everyone to see who won and with what.
     const ms = delay ?? (this.hand?.result?.showdown ? config.showdownMs : config.betweenHandsMs);
     if (delay === undefined) { this.heldBy = null; this.holdUntilMax = Date.now() + ms + config.maxHoldMs; }
@@ -552,6 +564,7 @@ export class Room {
   }
 
   private dealHand(firstHand = false): void {
+    this.waitingForHost = false;
     if (this.dealTimer) { clearTimeout(this.dealTimer); this.dealTimer = null; this.nextHandAt = null; }
     const players = this.seats.filter((s) => this.dealable(s)).sort((a, b) => a.seat - b.seat);
     if (this.settings.mode === 'tournament' && this.seats.filter((s) => !s.busted).length <= 1) return this.finish();
@@ -803,6 +816,7 @@ export function validateSettings(s: RoomSettings): RoomSettings {
     allowRebuys: !!s.allowRebuys,
     levelMinutes: int(s.levelMinutes, 1, 120, 'Level length'),
     autoDeal: s.autoDeal !== false,
+    hostNextHand: typeof s.hostNextHand === 'boolean' ? s.hostNextHand : config.hostNextHand,
   };
   if (out.bigBlind <= out.smallBlind) throw new Error('Big blind must be bigger than the small blind');
   if (out.startingStack < out.bigBlind * 2) throw new Error('Starting chips must cover at least two big blinds');

@@ -31,6 +31,8 @@ export const config = {
   /** Pause after a showdown so everyone sees the winning hand. */
   showdownMs: Number(env.SHOWDOWN_MS ?? 9000),
   /** Each tap of "Hold" adds this much, up to maxHoldMs past the normal deal time. */
+  /** Default for new games: after a showdown, wait for the host's Next hand (tests turn it off). */
+  hostNextHand: (env.HOST_NEXT_HAND ?? '1') !== '0',
   holdMs: Number(env.HOLD_MS ?? 15000),
   maxHoldMs: Number(env.MAX_HOLD_MS ?? 60000),
 };

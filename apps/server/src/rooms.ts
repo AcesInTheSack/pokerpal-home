@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { DEFAULT_SETTINGS, type RoomSettings } from '@pokerpal/engine';
 import * as db from './db';
+import { config } from './config';
 import { Room, validateSettings, type PersistedState, type RoomHooks } from './room';
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
@@ -28,7 +29,7 @@ const hooks: RoomHooks = {
 };
 
 export function createRoom(hostId: string, settings: Partial<RoomSettings>, crewId: string | null) {
-  const s = validateSettings({ ...DEFAULT_SETTINGS, ...settings });
+  const s = validateSettings({ ...DEFAULT_SETTINGS, hostNextHand: config.hostNextHand, ...settings });
   let code = makeCode();
   while (rooms.has(code) || db.codeInUse(code)) code = makeCode();
   const room = new Room({ id: randomUUID(), code, hostId, crewId, settings: s, status: 'lobby' }, hooks);
