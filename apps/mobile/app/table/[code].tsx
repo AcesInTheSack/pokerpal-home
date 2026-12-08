@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as SMS from 'expo-sms';
@@ -7,12 +7,14 @@ import { captureScreen } from 'react-native-view-shot';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BOT_STYLES, GAME_NAMES, type BotStyle, type RoomView, type SeatView } from '@pokerpal/engine';
 import { useNow, useTable } from '../../src/useTable';
-import { VIDEO_STRIP_H, VideoProvider, VideoStrip, useVideo } from '../../src/video';
+import { VideoProvider, useVideo } from '../../src/video';
 import { TableView } from '../../src/components/TableView';
 import { ActionPanel } from '../../src/components/ActionPanel';
 import { Button, Loading } from '../../src/components/ui';
 import { BlindSchedule } from '../../src/components/BlindSchedule';
 import { LastHandSheet } from '../../src/components/LastHand';
+import { DidYouKnow, HintCard, MyStatsSheet, ShowMuck, useCheer, type FoldSnapshot } from '../../src/components/TableExtras';
+import { setPref, usePrefs } from '../../src/prefs';
 import { api } from '../../src/api';
 import { LINK_HOST } from '../../src/config';
 import { C, chips } from '../../src/theme';
@@ -56,6 +58,10 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
   const [menu, setMenu] = useState(false);
   const [blindsOpen, setBlindsOpen] = useState(initialBlindsOpen);
   const [lastOpen, setLastOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [mucked, setMucked] = useState<number | null>(null);
+  const [foldSnap, setFoldSnap] = useState<FoldSnapshot | null>(null);
+  const prefs = usePrefs();
   const [player, setPlayer] = useState<SeatView | null>(null);
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const isHost = room.you.isHost;
@@ -65,7 +71,28 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
   // The table takes the left part of the screen; actions live in a column on the right.
   // Portrait: top bar, the table, then a dock for your actions at the bottom.
   const W = width - insets.left - insets.right;
-  const H = height - insets.top - insets.bottom - TOP_H - DOCK_H - VIDEO_STRIP_H;
+  const result = hand?.phase === 'complete' ? hand.result : null;
+  const iWon = !!result?.pots.some((p) => !p.returned && p.winners.includes(room.you.userId));
+  useCheer(prefs.cheer, iWon, `${room.id}:${hand?.handNo}`);
+  const canShow = !!result?.muckable.includes(room.you.userId) && mucked !== hand?.handNo;
+  // After-hand summary (each player's own choice): open the hand review a moment after the result shows.
+  const summarized = useRef<number | null>(null);
+  useEffect(() => {
+    if (!prefs.summary || !result || !hand || summarized.current === hand.handNo || !room.lastHand || room.lastHand.handNo !== hand.handNo) return;
+    summarized.current = hand.handNo;
+    const t = setTimeout(() => setLastOpen(true), 2500);
+    return () => clearTimeout(t);
+  }, [prefs.summary, result, hand, room.lastHand]);
+  // "Did you know" stays up until the next hand is dealt.
+  useEffect(() => { if (foldSnap && hand && hand.handNo !== foldSnap.handNo) setFoldSnap(null); }, [hand?.handNo, foldSnap]);
+  const onFold = () => {
+    if (!prefs.didYouKnow || !hand || !legal) return;
+    const mine = hand.players.find((p) => p.playerId === room.you.userId);
+    if (!mine?.cards) return;
+    const opponents = hand.players.filter((p) => p.playerId !== room.you.userId && !p.folded).length;
+    setFoldSnap({ handNo: hand.handNo, hole: mine.cards, board: hand.board, opponents, call: legal.callAmount, pot: hand.totalPot });
+  };
+  const H = height - insets.top - insets.bottom - TOP_H - DOCK_H;
 
   // Screenshot of the table (say, a royal flush) straight to the share sheet: save, text, post.
   const snap = useCallback(async () => {
@@ -159,11 +186,19 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
         room={room} width={W} height={H} now={now} blocked={blocked} moveFrom={moveFrom}
         onSeatPress={onSeatPress}
         onDiscard={(card) => send({ t: 'discard', card })}
+        cheerOn={prefs.cheer}
       />
+
+      {/* Cards that float just above your actions: Practice hint, Did you know */}
+      <View style={[st.floatCards, { bottom: DOCK_H + insets.bottom + 4 }]} pointerEvents="box-none">
+        {room.hint && legal && <HintCard key={`${hand?.handNo}-${hand?.street}`} hint={room.hint} />}
+        {foldSnap && !legal && <DidYouKnow snap={foldSnap} onClose={() => setFoldSnap(null)} />}
+      </View>
 
       {/* Dock at the bottom: your actions, or the lobby controls */}
       <View style={[st.dock, { height: DOCK_H }]} pointerEvents="box-none">
-        {legal && hand && <ActionPanel key={`${hand.handNo}-${hand.street}-${legal.minTo}-${legal.callAmount}`} hand={hand} legal={legal} onAct={(action) => send({ t: 'act', action })} />}
+        {legal && hand && <ActionPanel key={`${hand.handNo}-${hand.street}-${legal.minTo}-${legal.callAmount}`} hand={hand} legal={legal} onAct={(action) => send({ t: 'act', action })} onFold={onFold} />}
+        {canShow && hand && <ShowMuck onShow={() => send({ t: 'show' })} onMuck={() => setMucked(hand.handNo)} />}
         {room.status === 'lobby' && (
           <View style={st.lobbyBox}>
             <Text style={st.lobbyText}>
@@ -216,9 +251,6 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
         </View>
       </View>
 
-      {/* Cameras along the bottom */}
-      <VideoStrip people={room.seats.filter((x) => !x.isBot).map((x) => ({ userId: x.userId, name: x.name }))} me={room.you.userId} blocked={blocked} />
-
       {moveFrom && (
         <View style={st.toast}><Text style={st.toastText}>Tap a seat to move {room.seats.find((s) => s.userId === moveFrom)?.name}. </Text>
           <Pressable onPress={() => setMoveFrom(null)}><Text style={[st.toastText, { color: C.gold }]}>Cancel</Text></Pressable></View>
@@ -231,9 +263,11 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
       {room.status === 'finished' && <FinishedOverlay room={room} onHome={() => router.replace('/')} />}
 
       <LastHandSheet hand={room.lastHand} visible={lastOpen} onClose={() => setLastOpen(false)} />
+      <MyStatsSheet code={room.code} visible={statsOpen} onClose={() => setStatsOpen(false)} />
       <BlindsSheet visible={blindsOpen} room={room} msLeft={msLeft} onClose={() => setBlindsOpen(false)} />
       <GameMenu
         visible={menu} room={room} onClose={() => setMenu(false)} send={send} invite={invite} onBlinds={() => setBlindsOpen(true)}
+        onStats={() => setStatsOpen(true)}
         onAddBot={canAddBot && room.status !== 'lobby' ? () => pickBot() : undefined}
         onLeave={() => { setMenu(false); router.replace('/'); }}
       />
@@ -283,10 +317,11 @@ function BlindsSheet({ visible, room, msLeft, onClose }: { visible: boolean; roo
   );
 }
 
-function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds, onAddBot }: {
+function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds, onAddBot, onStats }: {
   visible: boolean; room: RoomView; onClose(): void; send: ReturnType<typeof useTable>['send']; invite(): void; onLeave(): void; onBlinds(): void;
-  onAddBot?(): void;
+  onAddBot?(): void; onStats(): void;
 }) {
+  const prefs = usePrefs();
   const isHost = room.you.isHost;
   const me = room.seats.find((s) => s.userId === room.you.userId);
   const s = room.settings;
@@ -305,6 +340,7 @@ function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds, onA
               {GAME_NAMES[s.gameType]} · {s.mode === 'tournament' ? `Tournament, ${s.levelMinutes}-min levels` : `Points${s.allowRebuys ? ', rebuys on' : ''}`} · {s.actionSeconds}s timer · Absent on resume: {s.absentPolicy === 'freeze' ? 'freeze' : 'blind out'}
             </Text>
             {item('Invite friends', invite)}
+            {item('My stats', onStats)}
             {onAddBot && item('Add a bot', onAddBot)}
             {item(s.mode === 'tournament' ? `Blind schedule (every ${s.levelMinutes} min)` : 'Blinds', onBlinds)}
             {me && !me.sittingOut && room.status !== 'finished' && item('Sit out', () => send({ t: 'sitOut' }))}
@@ -316,6 +352,12 @@ function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds, onA
             {isHost && item(`Absent players on resume: ${s.absentPolicy === 'freeze' ? 'Freeze' : 'Blind out'} (change)`, () => send({ t: 'settings', settings: { absentPolicy: s.absentPolicy === 'freeze' ? 'blindOut' : 'freeze' } }))}
             {isHost && item(`Action timer: ${s.actionSeconds}s (change)`, () => send({ t: 'settings', settings: { actionSeconds: s.actionSeconds >= 60 ? 15 : s.actionSeconds + 15 } }))}
             {isHost && (room.status === 'paused' || room.status === 'lobby') && item('End game', () => confirmEnd(() => send({ t: 'end' })), true)}
+            <Text style={st.menuHead}>On this phone</Text>
+            {item(`Cheer when I win: ${prefs.cheer ? 'On' : 'Off'}`, () => setPref('cheer', !prefs.cheer))}
+            {item(`Buzz on my turn: ${prefs.buzz ? 'On' : 'Off'}`, () => setPref('buzz', !prefs.buzz))}
+            {item(`Hand summary after each hand: ${prefs.summary ? 'On' : 'Off'}`, () => setPref('summary', !prefs.summary))}
+            {item(`"Did you know" after I fold: ${prefs.didYouKnow ? 'On' : 'Off'}`, () => setPref('didYouKnow', !prefs.didYouKnow))}
+            {isHost && item(`Practice mode (you alone with bots): ${s.practice !== false ? 'On' : 'Off'}`, () => send({ t: 'settings', settings: { practice: s.practice === false } }))}
             {item('Back to home (keep my seat)', onLeave)}
             {me && (room.status === 'lobby' || room.settings.mode === 'points' || me.busted) && item('Leave table', () => { send({ t: 'stand' }); onLeave(); }, true)}
             <Text style={st.fine}>Play chips only. Chips can't be bought or cashed out.</Text>
@@ -441,6 +483,8 @@ const st = StyleSheet.create({
   sheet: { width: 420, maxWidth: '92%', maxHeight: '90%', backgroundColor: C.bg2, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: C.line },
   sheetTitle: { color: C.ink, fontSize: 20, fontWeight: '800', marginBottom: 4 },
   sheetSub: { color: C.mute, fontSize: 14, marginBottom: 10, lineHeight: 19 },
+  floatCards: { position: 'absolute', left: 10, right: 10 },
+  menuHead: { color: C.mute, fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 12, marginBottom: 2 },
   menuItem: { paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
   menuText: { color: C.ink, fontSize: 16, fontWeight: '600', paddingVertical: 2 },
   fine: { color: C.mute, fontSize: 12, marginTop: 10 },

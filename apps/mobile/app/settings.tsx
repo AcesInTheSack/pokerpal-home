@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { Alert, ScrollView, Switch, Text, View } from 'react-native';
 import { api } from '../src/api';
 import { useAuth } from '../src/auth';
 import { Button, ErrorText, Field, H2, P } from '../src/components/ui';
 import { C } from '../src/theme';
+import { setPref, usePrefs, type Prefs } from '../src/prefs';
 
 export default function Settings() {
   const { user, rename, signOut, deleteAccount } = useAuth();
@@ -11,6 +12,7 @@ export default function Settings() {
   const [blocked, setBlocked] = useState<{ userId: string; name: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const prefs = usePrefs();
   useEffect(() => { api('/blocks').then(setBlocked).catch(() => {}); }, []);
   return (
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
@@ -18,6 +20,13 @@ export default function Settings() {
       <Button small title={saved ? 'Saved' : 'Save name'} kind="secondary" disabled={!name.trim() || name === user?.name}
         onPress={async () => { try { await rename(name.trim()); setSaved(true); } catch (e: any) { setError(e.message); } }} />
       <ErrorText>{error}</ErrorText>
+      <H2>At the table</H2>
+      {([['cheer', 'Cheer when I win a hand'], ['buzz', 'Buzz on my turn'], ['summary', 'Hand summary after each hand'], ['didYouKnow', '"Did you know" after I fold']] as [keyof Prefs, string][]).map(([k, label]) => (
+        <View key={k} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6 }}>
+          <Text style={{ color: C.ink, fontSize: 16, flex: 1 }}>{label}</Text>
+          <Switch value={prefs[k]} onValueChange={(v) => setPref(k, v)} trackColor={{ true: C.felt }} />
+        </View>
+      ))}
       <H2>Blocked players</H2>
       {blocked.length === 0 && <P mute>Nobody. Tap a player at the table to block them.</P>}
       {blocked.map((b) => (

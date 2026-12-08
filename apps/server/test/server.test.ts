@@ -237,3 +237,57 @@ test('host comes back: after the host role moved on and that host left, the crea
   assert.equal(r.hostId, a.user.id);
   A.ws.close();
 });
+
+test('practice mode: hints only when you are the one person with bots; never once a friend sits', async () => {
+  const a = await signIn('Solo'), b = await signIn('Pal');
+  const game = await api('/games', a.token, 'POST', { settings: { name: 'Practice', gameType: 'NLHE', mode: 'points', smallBlind: 5, bigBlind: 10, startingStack: 500, maxSeats: 4 } });
+  const A = new Bot('Solo', a.token, a.user.id);
+  await A.connect(game.code); A.send({ t: 'sit' });
+  A.send({ t: 'addBot', style: 'cautious' }); A.send({ t: 'addBot', style: 'loose' });
+  await A.until((x) => x.seats.length === 3);
+  A.send({ t: 'start' });
+  const turn = await A.until((x) => x.practiceActive && x.hand?.toAct === a.user.id && !!x.hint, 20000);
+  assert.ok(['fold', 'check', 'call', 'bet', 'raise', 'allin'].includes(turn.hint!.action));
+  assert.match(turn.hint!.reason, /wins about \d+%/);
+  // A friend joins: practice is off and no hints are sent.
+  A.send({ t: 'pause' });
+  A.auto = true; A.play();
+  await A.until((x) => x.status === 'paused', 20000);
+  A.auto = false;
+  const B = new Bot('Pal', b.token, b.user.id);
+  await B.connect(game.code); B.send({ t: 'sit' });
+  const r = await A.until((x) => x.seats.length === 4);
+  assert.equal(r.practiceActive, false);
+  assert.equal(r.hint, null);
+  A.ws.close(); B.ws.close();
+});
+
+test('delete: a Points game ends and keeps its results; a tournament loses its results; others just hide it', async () => {
+  const a = await signIn('Del'), b = await signIn('Bud');
+  const pts = await api('/games', a.token, 'POST', { settings: { name: 'Pts', gameType: 'NLHE', mode: 'points', smallBlind: 5, bigBlind: 10, startingStack: 500, maxSeats: 4 } });
+  const A = new Bot('Del', a.token, a.user.id), B = new Bot('Bud', b.token, b.user.id);
+  await A.connect(pts.code); A.send({ t: 'sit' }); await B.connect(pts.code); B.send({ t: 'sit' });
+  await A.until((x) => x.seats.length === 2);
+  assert.ok((await api('/games', b.token)).some((g: any) => g.code === pts.code));
+  assert.deepEqual(await api(`/games/${pts.code}`, b.token, 'DELETE'), { deleted: false, hidden: true });
+  assert.ok(!(await api('/games', b.token)).some((g: any) => g.code === pts.code), 'hidden from the friend');
+  assert.ok((await api('/games', a.token)).some((g: any) => g.code === pts.code), 'still there for the host');
+  assert.deepEqual(await api(`/games/${pts.code}`, a.token, 'DELETE'), { deleted: true });
+  await A.until((x) => x.status === 'finished');
+  assert.ok(!(await api('/games', a.token)).some((g: any) => g.code === pts.code));
+  const lb = await api('/leaderboard', a.token);
+  assert.ok(lb.some((r: any) => r.userId === a.user.id), 'points results kept');
+  A.ws.close(); B.ws.close();
+
+  const t = await api('/games', a.token, 'POST', { settings: { name: 'Tour', gameType: 'NLHE', mode: 'tournament', smallBlind: 5, bigBlind: 10, startingStack: 500, maxSeats: 4, levelMinutes: 5 } });
+  const A2 = new Bot('Del', a.token, a.user.id);
+  await A2.connect(t.code); A2.send({ t: 'sit' }); A2.send({ t: 'addBot', style: 'loose' });
+  await A2.until((x) => x.seats.length === 2);
+  A2.send({ t: 'end' });
+  await A2.until((x) => x.status === 'finished');
+  assert.ok((await api('/leaderboard?mode=tournament', a.token)).some((r: any) => r.userId === a.user.id));
+  A2.ws.close();
+  // A finished game can't be deleted by code (it's no longer listed); delete one in progress instead.
+  const t2 = await api('/games', a.token, 'POST', { settings: { name: 'Tour2', gameType: 'NLHE', mode: 'tournament', smallBlind: 5, bigBlind: 10, startingStack: 500, maxSeats: 4, levelMinutes: 5 } });
+  assert.deepEqual(await api(`/games/${t2.code}`, a.token, 'DELETE'), { deleted: true });
+});

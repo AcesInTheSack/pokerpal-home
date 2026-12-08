@@ -1,3 +1,4 @@
+import { Dealer } from './Dealer';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 import { C } from '../theme';
@@ -48,7 +49,14 @@ export const Screen = ({ children, style }: { children: ReactNode; style?: ViewS
 export const H1 = ({ children }: { children: ReactNode }) => <Text style={s.h1}>{children}</Text>;
 export const H2 = ({ children }: { children: ReactNode }) => <Text style={s.h2}>{children}</Text>;
 export const P = ({ children, mute }: { children: ReactNode; mute?: boolean }) => <Text style={[s.p, mute && { color: C.mute }]}>{children}</Text>;
-export const Loading = () => <Screen style={{ alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={C.ink} /></Screen>;
+/** Loading: the House Dealer shuffles while we wait. */
+export const Loading = () => (
+  <Screen style={{ alignItems: 'center', justifyContent: 'center' }}>
+    <Dealer pose="shuffle" height={150} />
+    <View style={{ width: 220, height: 6, borderRadius: 3, backgroundColor: '#5a3a1c', marginBottom: 18 }} />
+    <ActivityIndicator color={C.gold} />
+  </Screen>
+);
 export const ErrorText = ({ children }: { children: ReactNode }) => (children ? <Text style={s.err}>{children}</Text> : null);
 
 export const s = StyleSheet.create({

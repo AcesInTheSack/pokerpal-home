@@ -6,12 +6,14 @@ import { api } from '../src/api';
 import { Button, ErrorText, Field, Segmented, s as ui } from '../src/components/ui';
 import { C } from '../src/theme';
 import { BlindSchedule, blindSummary } from '../src/components/BlindSchedule';
+import { setPref, usePrefs } from '../src/prefs';
 
 const BLINDS: [number, number][] = [[1, 2], [5, 10], [10, 20], [25, 50], [50, 100]];
 
 export default function Host() {
   const router = useRouter();
   const [st, setSt] = useState<RoomSettings>({ ...DEFAULT_SETTINGS });
+  const prefs = usePrefs();
   const [crews, setCrews] = useState<{ id: string; name: string }[]>([]);
   const [crewId, setCrewId] = useState<string>('');
   const [busy, setBusy] = useState(false);
@@ -70,6 +72,8 @@ export default function Host() {
         options={[{ value: 'blindOut', label: 'Blind out (default)' }, { value: 'freeze', label: 'Freeze their stack' }]} />
       <Row label="Deal hands automatically" value={st.autoDeal} onChange={(v) => set('autoDeal', v)} />
       <Row label="After a showdown, wait for my Next hand" value={st.hostNextHand !== false} onChange={(v) => set('hostNextHand', v)} />
+      <Row label="Practice mode: hints and every hand turned up, only when you play alone against bots" value={st.practice !== false} onChange={(v) => set('practice', v)} />
+      <Row label="Cheer sound when I win a hand (this phone)" value={prefs.cheer} onChange={(v) => setPref('cheer', v)} />
       {crews.length > 0 && (
         <Segmented<string> label="Crew (for the leaderboard)" value={crewId} onChange={setCrewId}
           options={[{ value: '', label: 'None' }, ...crews.map((c) => ({ value: c.id, label: c.name }))]} />

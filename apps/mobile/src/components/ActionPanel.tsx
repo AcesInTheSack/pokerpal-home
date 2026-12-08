@@ -1,14 +1,40 @@
-import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import type { Action, HandView, LegalActions } from '@pokerpal/engine';
 import { C, chips } from '../theme';
+import { usePrefs } from '../prefs';
 
-/** Fold / check / call / bet / raise / all-in, with quick sizes and a fine adjuster for no-limit. */
-export function ActionPanel({ hand, legal, onAct }: { hand: HandView; legal: LegalActions; onAct(a: Action): void }) {
+/**
+ * Fold / check / call / bet / raise / all-in, with quick sizes and a fine adjuster for no-limit.
+ * Limit games show just Fold, Check or Call, and Bet or Raise (no All-in button).
+ * When your turn starts the row slides up and every button pulses together, the same way, so the
+ * animation never hints at a move (still when Reduce Motion is on). One light buzz, if switched on.
+ */
+export function ActionPanel({ hand, legal, onAct, onFold }: { hand: HandView; legal: LegalActions; onAct(a: Action): void; onFold?(): void }) {
   const aggressive = legal.canBet || legal.canRaise;
   const [to, setTo] = useState(legal.minTo);
-  useEffect(() => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); }, []);
+  const prefs = usePrefs();
+  const slide = useRef(new Animated.Value(0)).current;
+  const beat = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (prefs.buzz) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (!live) return;
+      if (reduce) { slide.setValue(1); return; }
+      const pulse = Animated.sequence([
+        Animated.timing(beat, { toValue: 1, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(beat, { toValue: 0, duration: 260, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+      ]);
+      Animated.sequence([
+        Animated.timing(slide, { toValue: 1, duration: 260, easing: Easing.out(Easing.back(1.4)), useNativeDriver: true }),
+        pulse, Animated.delay(120), pulse,
+      ]).start();
+    }).catch(() => slide.setValue(1));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => setTo(legal.minTo), [legal.minTo, legal.maxTo]);
 
   const me = hand.players.find((p) => p.playerId === legal.playerId)!;
@@ -19,10 +45,15 @@ export function ActionPanel({ hand, legal, onAct }: { hand: HandView; legal: Leg
   const sized = (f: number) => clamp(currentBet + potAfterCall * f);
   const step = hand.bigBlind;
   const act = (a: Action) => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); onAct(a); };
-  const allIn = to >= legal.maxTo;
+  const limit = legal.isLimit;
+  const allIn = !limit && to >= legal.maxTo;
+  const shortCall = legal.callAmount >= me.stack;
+  const lift = slide.interpolate({ inputRange: [0, 1], outputRange: [40, 0] });
+  const scale = beat.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] });
+  const glow = beat.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
 
   return (
-    <View style={st.wrap}>
+    <Animated.View style={[st.wrap, { opacity: slide, transform: [{ translateY: lift }] }]}>
       {aggressive && !legal.isLimit && (
         <>
           <View style={st.row}>
@@ -40,26 +71,29 @@ export function ActionPanel({ hand, legal, onAct }: { hand: HandView; legal: Leg
         </>
       )}
       <View style={st.buttons}>
-      {!legal.canCheck && <Btn label="Fold" color="#5b6b62" onPress={() => act({ type: 'fold' })} />}
+      {!legal.canCheck && <Btn label="Fold" color="#5b6b62" scale={scale} glow={glow} onPress={() => { onFold?.(); act({ type: 'fold' }); }} />}
       {legal.canCheck
-        ? <Btn label="Check" color="#2f7d55" onPress={() => act({ type: 'check' })} />
-        : <Btn label={legal.callAmount >= me.stack ? `All in ${chips(legal.callAmount)}` : `Call ${chips(legal.callAmount)}`} color="#2f7d55" onPress={() => act({ type: 'call' })} />}
+        ? <Btn label="Check" color="#2f7d55" scale={scale} glow={glow} onPress={() => act({ type: 'check' })} />
+        : <Btn label={shortCall ? (limit ? `Call ${chips(legal.callAmount)} (all in)` : `All in ${chips(legal.callAmount)}`) : `Call ${chips(legal.callAmount)}`} color="#2f7d55" scale={scale} glow={glow} onPress={() => act({ type: 'call' })} />}
       {aggressive && (
         <Btn
-          label={allIn ? `All in ${chips(legal.maxTo)}` : `${legal.canBet ? 'Bet' : 'Raise to'} ${chips(legal.isLimit ? legal.minTo : to)}`}
-          color={C.red}
-          onPress={() => act(allIn ? { type: 'allin' } : { type: legal.canBet ? 'bet' : 'raise', to: legal.isLimit ? legal.minTo : to })}
+          label={allIn ? `All in ${chips(legal.maxTo)}` : limit ? `${legal.canBet ? 'Bet' : 'Raise'} ${chips(legal.minTo)}` : `${legal.canBet ? 'Bet' : 'Raise to'} ${chips(to)}`}
+          color={C.red} scale={scale} glow={glow}
+          onPress={() => act(allIn ? { type: 'allin' } : { type: legal.canBet ? 'bet' : 'raise', to: limit ? legal.minTo : to })}
         />
       )}
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
-const Btn = ({ label, color, onPress }: { label: string; color: string; onPress(): void }) => (
-  <Pressable onPress={onPress} style={({ pressed }) => [st.btn, { backgroundColor: color }, pressed && { opacity: 0.7 }]}>
-    <Text style={st.btnText} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
-  </Pressable>
+const Btn = ({ label, color, onPress, scale, glow }: { label: string; color: string; onPress(): void; scale: Animated.AnimatedInterpolation<number>; glow: Animated.AnimatedInterpolation<number> }) => (
+  <Animated.View style={{ flex: 1, transform: [{ scale }] }}>
+    <Pressable onPress={onPress} style={({ pressed }) => [st.btn, { backgroundColor: color }, pressed && { opacity: 0.7 }]}>
+      <Animated.View pointerEvents="none" style={[st.glow, { opacity: glow }]} />
+      <Text style={st.btnText} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+    </Pressable>
+  </Animated.View>
 );
 
 const st = StyleSheet.create({
@@ -72,6 +106,7 @@ const st = StyleSheet.create({
   adj: { width: 52, height: 34, borderRadius: 8, backgroundColor: C.panel, alignItems: 'center', justifyContent: 'center' },
   adjText: { color: C.ink, fontSize: 20, fontWeight: '800' },
   amount: { color: C.ink, fontWeight: '800', fontSize: 17, flex: 1, textAlign: 'center' },
-  btn: { flex: 1, paddingVertical: 13, paddingHorizontal: 8, borderRadius: 12, alignItems: 'center', marginTop: 6 },
+  glow: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderRadius: 12, borderWidth: 2.5, borderColor: C.gold, backgroundColor: 'rgba(232,185,49,0.18)' },
+  btn: { paddingVertical: 13, paddingHorizontal: 8, borderRadius: 12, alignItems: 'center', marginTop: 6 },
   btnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
 });
