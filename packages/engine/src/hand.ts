@@ -112,6 +112,11 @@ export interface HandResult {
   finalStacks: Record<string, number>;
   stats: Record<string, PlayerStats>;
   showdown: boolean;
+  /**
+   * Beaten players who may still show their cards (Robert's Rules): they muck by default and can tap Show
+   * until the next deal. Winners, ties, the first player to show and all-in showdowns are shown automatically.
+   */
+  muckable: string[];
 }
 
 export interface HandPlayerView {
@@ -170,6 +175,11 @@ export class Hand {
   readonly bbIdx: number;
   /** Which discard round is pending: before preflop betting (Pineapple) or before the turn (Crazy). */
   private discardBefore: Street | null = null;
+  /** Last player to bet or raise on the current street (shows first at showdown). */
+  private lastAggressor = -1;
+  /** Every live hand's name and best five at showdown, shown or not (server side; each player sees only their own). */
+  private allNames: Record<string, string> = {};
+  private allBest: Record<string, Card[]> = {};
 
   constructor(cfg: HandConfig) {
     if (cfg.seats.length < 2) throw new Error('Need at least two players');
@@ -242,6 +252,7 @@ export class Hand {
       this.minRaise = this.cfg.bigBlind;
       this.raiseCounter = 0;
       this.betsThisStreet = 0;
+      this.lastAggressor = -1;
     }
     const first = preflop ? (this.n === 2 ? this.sbIdx : (this.bbIdx + 1) % this.n) : (this.buttonIdx + 1) % this.n;
     this.toAct = this.findNext(first - 1);
@@ -330,6 +341,7 @@ export class Hand {
           this.betsThisStreet++;
         }
         this.currentBet = Math.max(this.currentBet, to);
+        this.lastAggressor = this.toAct;
         break;
       }
     }
@@ -425,6 +437,7 @@ export class Hand {
     const handNames: Record<string, string> = {};
     const best: Record<string, Card[]> = {};
     const scores = new Map<string, number>();
+    const muckable: string[] = [];
     if (showdown) {
       // Deal out any missing board cards (everyone all in).
       while (this.board.length < 5) {
@@ -435,11 +448,25 @@ export class Hand {
       for (const p of live) {
         const s = evaluate([...p.hole, ...this.board]);
         scores.set(p.playerId, s);
-        shown[p.playerId] = p.hole.slice();
-        handNames[p.playerId] = describe(s);
-        best[p.playerId] = bestFive([...p.hole, ...this.board]);
+        this.allNames[p.playerId] = describe(s);
+        this.allBest[p.playerId] = bestFive([...p.hole, ...this.board]);
         p.stats.showdown = true;
-        this.log.push({ t: 'show', playerId: p.playerId, cards: p.hole.slice(), hand: handNames[p.playerId] });
+      }
+      // Who shows (Robert's Rules): with someone all in and the betting over, every hand is turned up.
+      // Otherwise the last river bettor shows first (or the first player left of the button if it was checked
+      // through), then in turn each player shows if they beat or tie the best hand so far; beaten hands may muck.
+      const allInShowdown = live.some((p) => p.allIn);
+      const start = this.street === 'river' && this.lastAggressor >= 0 && !this.players[this.lastAggressor].folded
+        ? this.lastAggressor : this.findLive(this.buttonIdx);
+      let bestSoFar = -1;
+      for (let k = 0; k < this.n; k++) {
+        const p = this.players[(start + k) % this.n];
+        if (p.folded) continue;
+        const s = scores.get(p.playerId)!;
+        if (allInShowdown || bestSoFar < 0 || s >= bestSoFar) {
+          this.reveal(p, shown, handNames, best);
+          bestSoFar = Math.max(bestSoFar, s);
+        } else muckable.push(p.playerId);
       }
     }
     const pots = this.buildPots();
@@ -470,7 +497,35 @@ export class Hand {
       stats[p.playerId] = { ...p.stats };
       p.committed = 0;
     }
-    this.result = { board: this.board.slice(), pots, shown, handNames, best, net, finalStacks, stats, showdown };
+    this.result = { board: this.board.slice(), pots, shown, handNames, best, net, finalStacks, stats, showdown, muckable };
+  }
+
+  /** First live player after index `from` (exclusive). */
+  private findLive(from: number) {
+    for (let k = 1; k <= this.n; k++) { const i = (from + k) % this.n; if (!this.players[i].folded) return i; }
+    return from;
+  }
+
+  private reveal(p: PlayerState, shown: Record<string, Card[]>, names: Record<string, string>, best: Record<string, Card[]>) {
+    shown[p.playerId] = p.hole.slice();
+    names[p.playerId] = this.allNames[p.playerId];
+    best[p.playerId] = this.allBest[p.playerId];
+    this.log.push({ t: 'show', playerId: p.playerId, cards: p.hole.slice(), hand: names[p.playerId] });
+  }
+
+  /** A beaten player chooses to show their cards after the showdown (they muck by default). */
+  show(playerId: string) {
+    const r = this.result;
+    if (!r || !r.muckable.includes(playerId)) throw new Error('Nothing to show');
+    r.muckable = r.muckable.filter((id) => id !== playerId);
+    this.reveal(this.players[this.idxOf(playerId)], r.shown, r.handNames, r.best);
+  }
+
+  /** The result as one player may see it: mucked hands stay hidden, but you always see your own hand's name. */
+  private resultFor(viewerId: string | null): HandResult | null {
+    const r = this.result;
+    if (!r || !viewerId || r.shown[viewerId] || !this.allNames[viewerId]) return r;
+    return { ...r, handNames: { ...r.handNames, [viewerId]: this.allNames[viewerId] }, best: { ...r.best, [viewerId]: this.allBest[viewerId] } };
   }
 
   private distFromButton(p: PlayerState) {
@@ -538,7 +593,7 @@ export class Hand {
       })),
       legal: viewerId ? this.legalActions(viewerId) : null,
       lastAction: this.lastAction,
-      result: this.result,
+      result: this.resultFor(viewerId),
     };
   }
 

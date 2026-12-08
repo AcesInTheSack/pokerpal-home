@@ -54,6 +54,22 @@ export function getRoom(code: string): Room | null {
   return room;
 }
 
+/** Host: delete the game (Points results stay, tournament results go). Anyone else: take it off their list. */
+export function deleteGame(code: string, userId: string) {
+  const c = code.toUpperCase();
+  const row = db.loadGameByCode(c);
+  if (!row) return null;
+  const room = getRoom(c);
+  if (room && room.hostId === userId) {
+    room.deleteGame();
+    rooms.delete(c);
+    if (room.settings.mode === 'tournament') db.deleteResults(row.id);
+    return { deleted: true };
+  }
+  db.hideGame(row.id, userId);
+  return { deleted: false, hidden: true };
+}
+
 /** Drops idle rooms from memory (they stay saved and reload when someone opens the code). */
 export function sweep() {
   for (const [code, room] of rooms) {

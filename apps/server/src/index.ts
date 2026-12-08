@@ -6,7 +6,7 @@ import type { ClientMessage } from '@pokerpal/engine';
 import { config } from './config';
 import * as db from './db';
 import { issueSession, signInDev, signInWithApple, signInWithGoogle, verifySession } from './auth';
-import { createRoom, getRoom, makeCode, sweep } from './rooms';
+import { deleteGame, createRoom, getRoom, makeCode, sweep } from './rooms';
 import type { Conn } from './room';
 
 type Handler = (ctx: { req: http.IncomingMessage; body: any; user: db.User | null; params: Record<string, string>; query: URLSearchParams }) => Promise<unknown> | unknown;
@@ -53,7 +53,8 @@ route('GET', '/hands', ({ user, query }) => db.handsForUser(user!.id, query.get(
 route('GET', '/leaderboard', ({ user, query }) => {
   const crewId = query.get('crewId');
   if (crewId && !db.isCrewMember(crewId, user!.id)) fail(403, 'Not in that crew');
-  return db.leaderboard(crewId ? { crewId } : { userId: user!.id });
+  const who = crewId ? { crewId } : { userId: user!.id };
+  return query.get('mode') === 'tournament' ? db.tournamentBoard(who) : db.leaderboard(who);
 });
 
 // ---------- games ----------
@@ -73,6 +74,13 @@ route('GET', '/games/:code/hands', ({ user, params }) => {
   const room = getRoom(params.code) ?? fail(404, 'No game with that code');
   if (!room.hasMember(user!.id) && !db.isGamePlayer(room.id, user!.id)) fail(403, 'You are not in that game');
   return db.handsForGame(room.id, user!.id);
+});
+// Swipe to delete on the home screen.
+route('DELETE', '/games/:code', ({ user, params }) => deleteGame(params.code, user!.id) ?? fail(404, 'No game with that code'));
+// "This game" tab of My stats at the table.
+route('GET', '/games/:code/stats/me', ({ user, params }) => {
+  const room = getRoom(params.code) ?? fail(404, 'No game with that code');
+  return db.gameStatsFor(user!.id, room.id);
 });
 route('GET', '/games/:code', ({ params }) => {
   const room = getRoom(params.code) ?? fail(404, 'No game with that code');

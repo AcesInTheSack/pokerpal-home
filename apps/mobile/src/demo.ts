@@ -17,11 +17,11 @@ export function demoRoom(kind: string): RoomView {
   }));
   const settings = {
     name: 'Friday Night', gameType: kind === 'pineapple' ? 'PINEAPPLE' : 'NLHE', mode: tourney ? 'tournament' : 'points', smallBlind: 10, bigBlind: 20,
-    startingStack: 1000, maxSeats: 8, actionSeconds: 30, absentPolicy: 'blindOut', allowRebuys: true, levelMinutes: 15, autoDeal: true, hostNextHand: true,
+    startingStack: 1000, maxSeats: 8, actionSeconds: 30, absentPolicy: 'blindOut', allowRebuys: true, levelMinutes: 15, autoDeal: true, hostNextHand: true, practice: true,
   } as RoomView['settings'];
   const base = {
     id: 'demo', code: 'K7QX2M', hostId: lobby ? 'u0' : 'u2', settings, pausePending: false, seats, watchers: [], handNo: 14,
-    actionDeadline: null, discardDeadline: null, nextHandAt: null, heldBy: null, waitingForHost: false, lastHand: null,
+    actionDeadline: null, discardDeadline: null, nextHandAt: null, heldBy: null, waitingForHost: false, practiceActive: false, hint: null, lastHand: null,
     blinds: tourney
       ? { smallBlind: 15, bigBlind: 30, level: 2, msLeftInLevel: 462_000, next: { level: 3, smallBlind: 20, bigBlind: 40 } }
       : { smallBlind: 10, bigBlind: 20, level: 1, msLeftInLevel: null, next: null }, standings: null,
@@ -53,7 +53,7 @@ export function demoRoom(kind: string): RoomView {
       result: showdown ? {
         board, pots: [{ amount: 1880, eligible: ['u0', 'u2'], winners: ['u0'], hand: 'Flush, Ace high' }],
         shown: { u0: ['Ah', 'Kh'], u2: ['Qs', 'Qd'] }, handNames: { u0: 'Flush, Ace high', u2: 'Three Queens' }, best: { u0: ['Ah', 'Kh', 'Qh', 'Th', '7h'], u2: ['Qs', 'Qd', 'Qh', 'Th', '7h'] },
-        net: {}, finalStacks: {}, stats: {}, showdown: true,
+        net: {}, finalStacks: {}, stats: {}, showdown: true, muckable: [],
       } : null,
     },
   };

@@ -271,3 +271,52 @@ test('best five cards for the winning hand', async () => {
   assert.deepEqual(bestFive(['Ah', 'Kh', 'Qh', 'Jh', 'Th', '2c', '3d']).sort(), ['Ah', 'Jh', 'Kh', 'Qh', 'Th'].sort());
   assert.equal(evaluate(bestFive(['2c', '2d', '2h', '9s', '9d', 'Kc', 'Ks'])), evaluate(['2c', '2d', '2h', 'Kc', 'Ks']));
 });
+
+test('showdown: river bettor shows first, a beaten caller mucks unless they choose to show', async () => {
+  // 3 players, button p0; p1 SB, p2 BB. p2 has the nuts, p1 is beaten.
+  const h = mk('NLHE', [1000, 1000, 1000], [['2c', '3d'], ['Kc', 'Qd'], ['As', 'Ad']], ['Ah', '7h', '9c', 'Jd', '4s'], 0);
+  h.act('p0', { type: 'fold' });
+  h.act('p1', { type: 'call' });
+  h.act('p2', { type: 'check' });
+  for (const street of ['flop', 'turn']) { h.act('p1', { type: 'check' }); h.act('p2', { type: 'check' }); void street; }
+  h.act('p1', { type: 'bet', to: 20 }); // p1 bets the river (a bluff) and must show first
+  h.act('p2', { type: 'call' });
+  const r = h.result!;
+  assert.deepEqual(Object.keys(r.shown).sort(), ['p1', 'p2'], 'bettor shows first, winner shows');
+  assert.deepEqual(r.muckable, []);
+  // Now the other way: p2 bets, p1 calls and is beaten: p1 may muck.
+  const g = mk('NLHE', [1000, 1000, 1000], [['2c', '3d'], ['Kc', 'Qd'], ['As', 'Ad']], ['Ah', '7h', '9c', 'Jd', '4s'], 0);
+  g.act('p0', { type: 'fold' }); g.act('p1', { type: 'call' }); g.act('p2', { type: 'check' });
+  for (let k = 0; k < 2; k++) { g.act('p1', { type: 'check' }); g.act('p2', { type: 'check' }); }
+  g.act('p1', { type: 'check' }); g.act('p2', { type: 'bet', to: 20 }); g.act('p1', { type: 'call' });
+  assert.deepEqual(Object.keys(g.result!.shown), ['p2']);
+  assert.deepEqual(g.result!.muckable, ['p1']);
+  assert.equal(g.view('p0').players.find((p) => p.playerId === 'p1')!.cards, null, 'mucked cards stay hidden');
+  assert.ok(g.view('p1').result!.handNames.p1, 'you still see your own hand name');
+  assert.equal(g.view('p0').result!.handNames.p1, undefined);
+  g.show('p1');
+  assert.deepEqual(g.view('p0').players.find((p) => p.playerId === 'p1')!.cards, ['Kc', 'Qd']);
+  assert.throws(() => g.show('p1'));
+});
+
+test('showdown: with a player all in, every hand is turned up', () => {
+  const h = mk('NLHE', [100, 1000], [['Kc', 'Qd'], ['As', 'Ad']], ['Ah', '7h', '9c', 'Jd', '4s'], 0);
+  h.act('p0', { type: 'allin' }); h.act('p1', { type: 'call' });
+  assert.deepEqual(Object.keys(h.result!.shown).sort(), ['p0', 'p1']);
+});
+
+test('practice hint and fold facts', async () => {
+  const { advise, foldFact, handLabel } = await import('../src/advice');
+  assert.equal(handLabel(['7s', '2d']), '7-2 offsuit');
+  assert.equal(handLabel(['Ad', 'As']), 'pocket aces');
+  const h = mk('NLHE', [1000, 1000, 1000, 1000], [['7s', '2d'], ['As', 'Ad'], ['Kc', 'Qd'], ['9h', '8h']], ['2s', '7h', '9c', 'Jd', '3h'], 0);
+  // p3 is first to act (after BB p2)
+  const v = h.view('p3');
+  const hint = advise(v, 'p3', h.log, 400)!;
+  assert.ok(hint && ['fold', 'call', 'raise'].includes(hint.action));
+  const aces = mk('NLHE', [1000, 1000, 1000, 1000], [['7s', '2d'], ['Kc', 'Qd'], ['9h', '8h'], ['As', 'Ad']], ['2s', '7h', '9c', 'Jd', '3h'], 0);
+  assert.equal(advise(aces.view('p3'), 'p3', aces.log, 400)!.action, 'raise');
+  const bad = mk('NLHE', [1000, 1000, 1000, 1000], [['As', 'Ad'], ['Kc', 'Qd'], ['9h', '8h'], ['7s', '2d']], ['2s', '7h', '9c', 'Jd', '3h'], 0);
+  assert.equal(advise(bad.view('p3'), 'p3', bad.log, 400)!.action, 'fold');
+  assert.match(foldFact(['7s', '2d'], [], 4, 10, 15, 2000), /7-2 offsuit wins about 1\d% against 4 random hands\..*Good fold/);
+});

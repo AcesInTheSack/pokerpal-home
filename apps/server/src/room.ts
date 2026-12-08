@@ -5,8 +5,8 @@
  */
 import { randomInt } from 'node:crypto';
 import {
-  BOT_STYLES, Hand, blindSchedule, botAction, botName, fullDeck, shuffle,
-  type BotStyle, type ClientMessage, type HandHistory, type RoomSettings, type RoomStatus, type RoomView, type SeatView, type LastHandView,
+  BOT_STYLES, Hand, advise, blindSchedule, botAction, botName, fullDeck, shuffle,
+  type BotStyle, type Card, type Hint, type HandView, type ClientMessage, type HandHistory, type RoomSettings, type RoomStatus, type RoomView, type SeatView, type LastHandView,
 } from '@pokerpal/engine';
 import { config } from './config';
 
@@ -89,6 +89,9 @@ export class Room {
   private nextHandAt: number | null = null;
   private heldBy: string | null = null;
   private waitingForHost = false;
+  /** Each player's cards in the last hand (each player is only ever sent their own). */
+  private lastHoles: Record<string, Card[]> = {};
+  private hintCache: { key: string; hint: Hint | null } | null = null;
   private lastHand: LastHandView | null = null;
   private holdUntilMax = 0;
   private turnTimer: NodeJS.Timeout | null = null;
@@ -257,7 +260,9 @@ export class Room {
       seats,
       watchers: [...this.conns.keys()].filter((id) => !this.seatOf(id)).map((id) => ({ userId: id, name: this.names.get(id) ?? 'Player' })),
       hand: handView, handNo: this.handNo,
-      actionDeadline: this.actionDeadline, discardDeadline: this.discardDeadline, nextHandAt: this.nextHandAt, heldBy: this.heldBy, waitingForHost: this.waitingForHost, lastHand: this.lastHand,
+      actionDeadline: this.actionDeadline, discardDeadline: this.discardDeadline, nextHandAt: this.nextHandAt, heldBy: this.heldBy, waitingForHost: this.waitingForHost,
+      lastHand: this.lastHand && { ...this.lastHand, mine: this.lastHoles[userId] ?? null },
+      practiceActive: this.practiceActive(), hint: this.hintFor(userId, handView),
       blinds: { ...b, msLeftInLevel: msLeft, next },
       standings: this.standings,
       you: { userId, seat: this.seatOf(userId)?.seat ?? null, isHost: userId === this.hostId },
@@ -344,6 +349,16 @@ export class Room {
       case 'settings': this.requireHost(userId); return this.updateSettings(msg.settings);
       case 'addBot': this.requireHost(userId); return this.addBot(msg.style, msg.seat);
       case 'hold': return this.hold(userId);
+      case 'show': {
+        // A beaten player turns their cards up after the showdown (they muck unless they do).
+        const h = this.hand;
+        if (!h || !h.isComplete) throw new Error('Nothing to show');
+        h.show(userId);
+        const p = this.lastHand?.players.find((x) => x.playerId === userId);
+        if (p && h.result) { p.shown = h.result.shown[userId] ?? null; p.handName = h.result.handNames[userId] ?? null; }
+        this.broadcast();
+        return;
+      }
       case 'removeBot': this.requireHost(userId); return this.removeBot(msg.userId);
     }
   }
@@ -491,7 +506,7 @@ export class Room {
   }
 
   private updateSettings(patch: Partial<RoomSettings>) {
-    const anytime: (keyof RoomSettings)[] = ['autoDeal', 'hostNextHand', 'actionSeconds', 'absentPolicy', 'name'];
+    const anytime: (keyof RoomSettings)[] = ['autoDeal', 'hostNextHand', 'practice', 'actionSeconds', 'absentPolicy', 'name'];
     const keys = Object.keys(patch) as (keyof RoomSettings)[];
     if (this.status !== 'lobby' && keys.some((k) => !anytime.includes(k))) throw new Error('Only timer, auto-deal, absent-player and name settings can change after the game starts');
     const next = validateSettings({ ...this.settings, ...patch });
@@ -696,13 +711,16 @@ export class Room {
     }
     // Full record (every card) is kept on the server for later analysis; players only ever get redacted views.
     this.hooks.handDone(this, { ...history, names, bots });
+    this.lastHoles = Object.fromEntries(history.players.map((p) => [p.playerId, p.kept]));
+    const reveal = this.practiceActive();
     this.lastHand = {
       handNo: history.handNo, gameType: history.gameType, smallBlind: history.smallBlind, bigBlind: history.bigBlind,
       buttonSeat: history.buttonSeat, board: history.board, showdown: r.showdown,
       players: history.players.map((p) => ({
         seat: p.seat, playerId: p.playerId, name: names[p.playerId], startStack: p.startStack, net: r.net[p.playerId] ?? 0,
-        shown: r.shown[p.playerId] ?? null, handName: r.handNames[p.playerId] ?? null,
+        shown: reveal ? p.kept : r.shown[p.playerId] ?? null, handName: r.handNames[p.playerId] ?? null,
       })),
+      revealed: reveal,
       pots: r.pots.map((p) => ({ amount: p.amount, winners: p.winners, hand: p.hand, returned: p.returned })),
       log: history.log, // public events only: posts, actions, board cards, shown hands, awards
     };
@@ -802,6 +820,37 @@ export class Room {
     this.broadcast();
   }
 
+  /** Practice mode: on in settings, exactly one person seated, and at least one bot. */
+  practiceActive() {
+    if (this.settings.practice === false) return false;
+    const people = this.seats.filter((s) => !s.bot);
+    return people.length === 1 && this.seats.some((s) => s.bot);
+  }
+
+  /** The practice hint for this viewer when it's their turn (cached per decision point). */
+  private hintFor(userId: string, view: HandView | null): Hint | null {
+    if (!view?.legal || view.toAct !== userId || !this.practiceActive() || this.seatOf(userId)?.bot) return null;
+    const key = `${view.handNo}:${view.street}:${userId}:${view.totalPot}:${view.legal.callAmount}`;
+    if (this.hintCache?.key !== key) this.hintCache = { key, hint: advise(view, userId, this.hand?.log) };
+    return this.hintCache.hint;
+  }
+
+  /**
+   * The host deletes the game. A Points game is ended first, so its results stay on the Points leaderboard
+   * (its hand history is kept too). A tournament's results are wiped.
+   */
+  deleteGame() {
+    if (this.handLive()) { this.clearTurn(); this.hand = null; } // the unfinished hand is void; stacks are from before it
+    if (this.settings.mode === 'points') this.finish();
+    else {
+      if (this.dealTimer) { clearTimeout(this.dealTimer); this.dealTimer = null; }
+      this.status = 'finished';
+      this.hooks.persist(this);
+      this.broadcast();
+    }
+    this.dispose();
+  }
+
   dispose() {
     this.clearTurn();
     if (this.dealTimer) clearTimeout(this.dealTimer);
@@ -832,6 +881,7 @@ export function validateSettings(s: RoomSettings): RoomSettings {
     levelMinutes: int(s.levelMinutes, 1, 120, 'Level length'),
     autoDeal: s.autoDeal !== false,
     hostNextHand: typeof s.hostNextHand === 'boolean' ? s.hostNextHand : config.hostNextHand,
+    practice: s.practice !== false,
   };
   if (out.bigBlind <= out.smallBlind) throw new Error('Big blind must be bigger than the small blind');
   if (out.startingStack < out.bigBlind * 2) throw new Error('Starting chips must cover at least two big blinds');

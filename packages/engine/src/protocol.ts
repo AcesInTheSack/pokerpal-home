@@ -1,3 +1,4 @@
+import type { Hint } from './advice';
 /** Types shared by the game server and the iOS app. */
 import type { Card } from './cards';
 import type { Action, GameType, HandEvent, HandView } from './hand';
@@ -24,6 +25,8 @@ export interface RoomSettings {
   autoDeal: boolean;
   /** After a showdown, wait for the host to press Next hand, so everyone can see what was played. */
   hostNextHand: boolean;
+  /** Practice hints and a full card reveal, only while you are the one person at a table of bots. */
+  practice: boolean;
 }
 
 export const DEFAULT_SETTINGS: RoomSettings = {
@@ -40,6 +43,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   levelMinutes: 15,
   autoDeal: true,
   hostNextHand: true,
+  practice: true,
 };
 
 export const GAME_NAMES: Record<GameType, string> = {
@@ -82,6 +86,10 @@ export interface LastHandView {
   pots: { amount: number; winners: string[]; hand?: string; returned?: boolean }[];
   log: HandEvent[];
   showdown: boolean;
+  /** Your own cards in that hand (only ever yours), for the after-hand summary. */
+  mine?: Card[] | null;
+  /** Practice mode: every hand is turned up afterwards. */
+  revealed?: boolean;
 }
 
 export interface BlindLevel { level: number; smallBlind: number; bigBlind: number }
@@ -107,6 +115,10 @@ export interface RoomView {
   heldBy: string | null;
   /** The last hand went to showdown and the next deal waits for the host's Next hand button. */
   waitingForHost: boolean;
+  /** Practice mode is on: you are the only person at the table and every other seat is a bot. */
+  practiceActive: boolean;
+  /** Practice mode only: the suggested action when it is your turn. Never sent when another person is seated. */
+  hint: Hint | null;
   blinds: { smallBlind: number; bigBlind: number; level: number; msLeftInLevel: number | null; next: BlindLevel | null };
   standings: { userId: string; name: string; place: number }[] | null;
   lastHand: LastHandView | null;
@@ -133,6 +145,7 @@ export type ClientMessage =
   | { t: 'addBot'; style: 'aggressive' | 'cautious' | 'loose'; seat?: number }
   | { t: 'removeBot'; userId: string }
   | { t: 'hold' }
+  | { t: 'show' }
   | { t: 'settings'; settings: Partial<RoomSettings> }
   | { t: 'ping' };
 

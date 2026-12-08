@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS game_players (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   PRIMARY KEY (game_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS game_hidden (
+  game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (game_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS hands (
   id TEXT PRIMARY KEY,
   game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
@@ -134,6 +139,7 @@ export const releaseCode = (id: string) => db.prepare("UPDATE games SET code = c
 export function gamesForUser(userId: string) {
   return db.prepare(`SELECT g.id, g.code, g.status, g.settings, g.updated_at, g.host_id, g.crew_id FROM games g
     JOIN game_players gp ON gp.game_id = g.id WHERE gp.user_id = ? AND g.status != 'finished'
+      AND NOT EXISTS (SELECT 1 FROM game_hidden x WHERE x.game_id = g.id AND x.user_id = gp.user_id)
     ORDER BY g.updated_at DESC LIMIT 30`).all(userId) as unknown as Omit<GameRow, 'state'>[];
 }
 
@@ -187,6 +193,30 @@ export function handsForUser(userId: string, gameId: string | null, limit = 50) 
     WHERE hp.user_id = ? ${gameId ? 'AND h.game_id = ?' : ''} ORDER BY h.created_at DESC LIMIT ?`)
     .all(...(gameId ? [userId, gameId, limit] : [userId, limit])) as { id: string; game_id: string; hand_no: number; history: string; created_at: number; net: number }[];
   return rows.map((r) => ({ id: r.id, gameId: r.game_id, handNo: r.hand_no, createdAt: r.created_at, net: r.net, history: redactHistory(JSON.parse(r.history), userId) }));
+}
+
+/** Takes a game off one player's home list (the game itself is untouched). */
+export const hideGame = (gameId: string, userId: string) => db.prepare('INSERT OR IGNORE INTO game_hidden (game_id, user_id) VALUES (?, ?)').run(gameId, userId);
+/** Deleting a tournament wipes its results from the Tournament leaderboard. */
+export const deleteResults = (gameId: string) => db.prepare('DELETE FROM game_results WHERE game_id = ?').run(gameId);
+
+/** One player's stats for a single game (the "This game" tab). */
+export function gameStatsFor(userId: string, gameId: string): PlayerStatsSummary {
+  const s = db.prepare(`SELECT COUNT(*) hands, SUM(vpip) vpip, SUM(pfr) pfr, SUM(folded) folded, SUM(saw_flop) saw_flop,
+    SUM(showdown) showdown, SUM(won_showdown) won_showdown, SUM(won) won, COALESCE(SUM(net), 0) net FROM hand_players WHERE user_id = ? AND game_id = ?`).get(userId, gameId) as Record<string, number>;
+  const hands = s.hands ?? 0;
+  return {
+    hands, vpip: pct(s.vpip, hands), pfr: pct(s.pfr, hands), fold: pct(s.folded, hands), sawFlop: pct(s.saw_flop, hands),
+    showdown: pct(s.showdown, hands), showdownWon: pct(s.won_showdown, s.showdown), won: s.won ?? 0, netPoints: s.net, games: 1,
+  };
+}
+
+/** Tournament leaderboard: games, wins, top-3 finishes and average place. */
+export function tournamentBoard(opts: { crewId?: string; userId?: string }) {
+  const where = opts.crewId ? 'r.crew_id = ?' : 'r.game_id IN (SELECT game_id FROM game_results WHERE user_id = ?)';
+  return db.prepare(`SELECT u.id userId, u.name, COUNT(*) games, SUM(r.place = 1) wins, SUM(r.place <= 3) top3, ROUND(AVG(r.place), 1) avgPlace
+    FROM game_results r JOIN users u ON u.id = r.user_id WHERE r.mode = 'tournament' AND r.place IS NOT NULL AND ${where}
+    GROUP BY u.id ORDER BY wins DESC, avgPlace ASC LIMIT 50`).all(opts.crewId ?? opts.userId!);
 }
 
 export const isGamePlayer = (gameId: string, userId: string) => !!db.prepare('SELECT 1 FROM game_players WHERE game_id = ? AND user_id = ?').get(gameId, userId);
