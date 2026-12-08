@@ -16,6 +16,7 @@ const hooks: RoomHooks = {
       settings: room.settings, state: room.snapshot(), playerIds: room.playerIds(),
     });
   },
+  isPlayer(room, userId) { return db.isGamePlayer(room.id, userId); },
   handDone(room, history) {
     db.recordHand(room.id, room.crewId, history);
   },

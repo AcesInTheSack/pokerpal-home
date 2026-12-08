@@ -220,3 +220,20 @@ test('next hand: after a showdown the deal waits for the host, who presses Next 
   host.auto = false;
   host.ws.close();
 });
+
+test('host comes back: after the host role moved on and that host left, the creator gets it back', async () => {
+  const a = await signIn('Owner'), b = await signIn('Friend');
+  const game = await api('/games', a.token, 'POST', { settings: { name: 'Reclaim', gameType: 'NLHE', mode: 'points', smallBlind: 5, bigBlind: 10, startingStack: 500, maxSeats: 4 } });
+  const A = new Bot('Owner', a.token, a.user.id), B = new Bot('Friend', b.token, b.user.id);
+  await A.connect(game.code); A.send({ t: 'sit' });
+  await B.connect(game.code); B.send({ t: 'sit' });
+  await B.until((x) => x.seats.length === 2);
+  A.ws.close();
+  await B.until((x) => x.hostId === b.user.id, 10000); // handed to the friend after the grace period
+  B.ws.close();
+  await new Promise((r) => setTimeout(r, 200));
+  await A.connect(game.code);
+  const r = await A.until((x) => x.you.isHost);
+  assert.equal(r.hostId, a.user.id);
+  A.ws.close();
+});

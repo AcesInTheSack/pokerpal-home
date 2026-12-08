@@ -41,6 +41,8 @@ export interface PersistedState {
   departed: Record<string, { name: string; net: number }>;
   standings: { userId: string; name: string; place: number }[] | null;
   kicked: string[];
+  /** Who created the game. They get the host role back whenever the current host is away. */
+  ownerId?: string;
 }
 
 export interface RoomHooks {
@@ -48,6 +50,8 @@ export interface RoomHooks {
   handDone(room: Room, history: HandHistory): void;
   finished(room: Room, results: { userId: string; net: number; place: number | null }[]): void;
   isBlockedByHost(hostId: string, userId: string): boolean;
+  /** Has this person ever played in this game (sat at the table)? */
+  isPlayer?(room: Room, userId: string): boolean;
 }
 
 export interface Conn {
@@ -60,6 +64,7 @@ export class Room {
   id: string;
   code: string;
   hostId: string;
+  private ownerId: string;
   crewId: string | null;
   settings: RoomSettings;
   status: RoomStatus;
@@ -98,6 +103,7 @@ export class Room {
     this.id = init.id;
     this.code = init.code;
     this.hostId = init.hostId;
+    this.ownerId = init.state?.ownerId ?? init.hostId;
     this.crewId = init.crewId;
     this.settings = init.settings;
     this.status = init.status;
@@ -131,6 +137,7 @@ export class Room {
       departed: this.departed,
       standings: this.standings,
       kicked: [...this.kicked],
+      ownerId: this.ownerId,
     };
   }
 
@@ -167,6 +174,14 @@ export class Room {
       if (seat.sittingOut && seat.sitOutReason !== 'self') { seat.sittingOut = false; seat.sitOutReason = null; seat.timeouts = 0; }
     }
     if (user.id === this.hostId && this.hostTimer) { clearTimeout(this.hostTimer); this.hostTimer = null; }
+    // Nobody is hosting (the host is away and no handoff is pending, say a saved game reopened later):
+    // the game's creator, or anyone who played in it, takes the host role so the game can resume or end.
+    if (user.id !== this.hostId && !this.isConnected(this.hostId)
+      && (user.id === this.ownerId || (!this.hostTimer && (!!seat || !!this.hooks.isPlayer?.(this, user.id))))) {
+      if (this.hostTimer) { clearTimeout(this.hostTimer); this.hostTimer = null; }
+      this.hostId = user.id;
+      this.hooks.persist(this);
+    }
     this.broadcast();
     if (this.status === 'running' && !this.hand && this.settings.autoDeal) this.scheduleDeal();
   }
