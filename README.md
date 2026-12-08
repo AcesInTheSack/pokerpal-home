@@ -157,6 +157,10 @@ stays out of the repo, and the build is uploaded to Play Console by hand, like T
   7. After-hand summary that each player turns on or off: cards, win odds before the flop and on each street, and who won.
   8. Real games show only your own cards plus hands shown at showdown. A full reveal is only for bot practice or when the host allows it.
   9. Turn buzz: keep it, but as one light tap per turn (today it can buzz again each time the bet changes), with a "Buzz on my turn" switch.
+- **Next build: Practice mode.** Only when you are the one person at the table and every other seat is a bot.
+  You get a suggested action (fold, check/call, raise, all-in) with a short reason when your cards come and on each street,
+  based on your cards, your seat, how many players called ahead of you, and the pot odds. Practice mode also allows the full card reveal.
+  The server sends hints only when there is no other person at the table, so they can never show up in a game with friends.
 - **Next build:** swipe to delete a saved game on the home page. Two leaderboards, Points (cash style) and Tournaments.
   Deleting a Points game removes it from the list but keeps its results on the Points leaderboard and keeps its hand history.
   Deleting a Tournament wipes its results from the Tournament leaderboard.
