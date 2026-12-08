@@ -147,6 +147,16 @@ stays out of the repo, and the build is uploaded to Play Console by hand, like T
 ## Backlog (not in 1.0)
 
 - **Next build:** Five-Card Stud, Seven-Card Stud and HORSE.
+- **Next build (build 7 playtest notes):**
+  1. Limit games: no All-in button.
+  2. Limit buttons read Fold, Call (or Check when there's no bet) and Raise.
+  3. A much bigger, clearer dealer button.
+  4. Small blind and big blind markers by those seats.
+  5. Video strip in seat order, with a blank tile for bots and anyone off camera.
+  6. Optional cheer sound when a hand is won, with a switch in game setup and at the table.
+  7. After-hand summary that each player turns on or off: cards, win odds before the flop and on each street, and who won.
+  8. Real games show only your own cards plus hands shown at showdown. A full reveal is only for bot practice or when the host allows it.
+  9. Turn buzz: keep it, but as one light tap per turn (today it can buzz again each time the bet changes), with a "Buzz on my turn" switch.
 - **Next build:** swipe to delete a saved game on the home page. Two leaderboards, Points (cash style) and Tournaments.
   Deleting a Points game removes it from the list but keeps its results on the Points leaderboard and keeps its hand history.
   Deleting a Tournament wipes its results from the Tournament leaderboard.
