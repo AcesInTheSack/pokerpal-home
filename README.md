@@ -164,6 +164,9 @@ stays out of the repo, and the build is uploaded to Play Console by hand, like T
 - **Next build: "Did you know" after you fold** (all games, friends included). Play goes on as normal; only you see a small card
   about the hand you folded, using general odds and your own cards only (e.g. "7-2 wins about 11% against 4 players. Good fold.").
   A fold is judged only on what you knew when you folded, never on anyone else's hidden cards.
+- **Next build: showdown cards everyone can read.** The server already sends every shown hand to all players, but opponents'
+  cards appear as tiny cards in their tile. Show the winner's two cards big in the winner panel on the felt, next to the hand name,
+  and make shown cards in the tiles larger. If everyone folds, the winner's cards stay hidden.
 - **Next build:** swipe to delete a saved game on the home page. Two leaderboards, Points (cash style) and Tournaments.
   Deleting a Points game removes it from the list but keeps its results on the Points leaderboard and keeps its hand history.
   Deleting a Tournament wipes its results from the Tournament leaderboard.
