@@ -175,6 +175,10 @@ stays out of the repo, and the build is uploaded to Play Console by hand, like T
   Same numbers as the home-screen My stats (hands, VPIP, PFR, fold %, saw flop, showdown, won at showdown, net). Only your own stats.
 - **Next build: your-turn animation.** When it becomes your turn the action row slides up and every button does the same soft
   gold heartbeat together (twice), then settles. Identical on every button so it never hints at a move. Off with iOS Reduce Motion.
+- **Next build: House Dealer squirrel.** Company-logo squirrel in a felt-green vest, gold bow tie and dealer eyeshade.
+  Art: /mnt/project-files/pokerpal-home-squirrel/svg/house-*.svg (idle, shuffle, deal, push, cheer, wince, hint, think, house-badge);
+  squirrel.py there regenerates poses. Figures peek over a drawn rail (viewBox -6 -12 212 224): line it up with the top of the felt at
+  the dealer spot. Cheer pose ties to the cheer sound switch; hint pose for Practice hints and Did you know. Also on home and loading screens.
 - **Next build:** swipe to delete a saved game on the home page. Two leaderboards, Points (cash style) and Tournaments.
   Deleting a Points game removes it from the list but keeps its results on the Points leaderboard and keeps its hand history.
   Deleting a Tournament wipes its results from the Tournament leaderboard.
