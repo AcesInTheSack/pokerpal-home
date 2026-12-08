@@ -161,6 +161,9 @@ stays out of the repo, and the build is uploaded to Play Console by hand, like T
   You get a suggested action (fold, check/call, raise, all-in) with a short reason when your cards come and on each street,
   based on your cards, your seat, how many players called ahead of you, and the pot odds. Practice mode also allows the full card reveal.
   The server sends hints only when there is no other person at the table, so they can never show up in a game with friends.
+- **Next build: "Did you know" after you fold** (all games, friends included). Play goes on as normal; only you see a small card
+  about the hand you folded, using general odds and your own cards only (e.g. "7-2 wins about 11% against 4 players. Good fold.").
+  A fold is judged only on what you knew when you folded, never on anyone else's hidden cards.
 - **Next build:** swipe to delete a saved game on the home page. Two leaderboards, Points (cash style) and Tournaments.
   Deleting a Points game removes it from the list but keeps its results on the Points leaderboard and keeps its hand history.
   Deleting a Tournament wipes its results from the Tournament leaderboard.
