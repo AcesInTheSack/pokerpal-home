@@ -171,6 +171,8 @@ stays out of the repo, and the build is uploaded to Play Console by hand, like T
   on the river shows first (if the river was checked through, the first player left of the button). Then, in order, each player who
   is beaten gets Show / Muck buttons (a few seconds; muck if time runs out). A hand that wins or ties must be shown to take its share.
   When someone is all in and betting is over, all hands are turned up (TDA). Bots muck when beaten.
+- **Next build: My stats at the table.** ☰ > My stats opens a sheet with two tabs: This game (session) and Lifetime.
+  Same numbers as the home-screen My stats (hands, VPIP, PFR, fold %, saw flop, showdown, won at showdown, net). Only your own stats.
 - **Next build:** swipe to delete a saved game on the home page. Two leaderboards, Points (cash style) and Tournaments.
   Deleting a Points game removes it from the list but keeps its results on the Points leaderboard and keeps its hand history.
   Deleting a Tournament wipes its results from the Tournament leaderboard.
