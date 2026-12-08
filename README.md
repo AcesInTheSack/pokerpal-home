@@ -146,6 +146,11 @@ stays out of the repo, and the build is uploaded to Play Console by hand, like T
 
 ## Backlog (not in 1.0)
 
+- **Later (after the App Store launch): ads.** The app stays free. Ads only on the home screen and in the lobby, never at the
+  table during a hand. Optional rewarded ads to top up play chips (chips still can't be bought or cashed out). A one-time
+  "Remove ads" in-app purchase. Needs Apple's tracking prompt (App Tracking Transparency) and updated privacy labels, and an
+  ad network that accepts simulated-gambling apps, with real-money gambling ads blocked.
+
 - **Next build:** Five-Card Stud, Seven-Card Stud and HORSE.
 - **Next build (build 7 playtest notes):**
   1. Limit games: no All-in button.
