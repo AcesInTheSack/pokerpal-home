@@ -259,10 +259,11 @@ function Seat({ seat, w, h, side, align, occ, room, now, blocked, winners, winCa
         {tag && <View style={[st.styleTag, { backgroundColor: tag.color }]}><Text style={st.styleTagText}>{tag.text}</Text></View>}
         {status && <View style={st.statusPill}><Text style={st.statusText} numberOfLines={1}>{status}</Text></View>}
         {handName ? <Text numberOfLines={1} style={st.handName}>{handName}</Text> : null}
+        {/* Name and chips across the top, so faces stay clear */}
         <View style={st.nameBar}>
-          <Text numberOfLines={1} style={st.name}>{occ.userId === room.hostId ? '★ ' : ''}{occ.name}</Text>
-          <View style={st.stackRow}>
-            <ChipStack amount={occ.stack} size={10} maxPerStack={4} columns={2} />
+          <Text numberOfLines={1} style={[st.name, { flexShrink: 1 }]}>{occ.userId === room.hostId ? '★ ' : ''}{occ.name}</Text>
+          <View style={[st.stackRow, { alignItems: 'center' }]}>
+            {w > 90 && <ChipStack amount={occ.stack} size={9} maxPerStack={3} columns={2} />}
             <Text style={st.stack}>{chips(occ.stack)}</Text>
           </View>
         </View>
@@ -335,8 +336,8 @@ const st = StyleSheet.create({
   rim: { height: RIM, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 2 },
   tile: { borderRadius: 12, overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
   fill: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
-  camOff: { position: 'absolute', top: 4, left: 6, fontSize: 11, opacity: 0.7 },
-  nameBar: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 5, paddingVertical: 2 },
+  camOff: { position: 'absolute', bottom: 8, right: 6, fontSize: 11, opacity: 0.7 },
+  nameBar: { position: 'absolute', left: 0, right: 0, top: 0, backgroundColor: 'rgba(0,0,0,0.5)', paddingHorizontal: 5, paddingVertical: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
   name: { color: C.ink, fontWeight: '800', fontSize: 12 },
   stack: { color: C.gold, fontWeight: '800', fontSize: 12 },
   stackRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
@@ -348,9 +349,9 @@ const st = StyleSheet.create({
   dText: { fontWeight: '900', color: '#111' },
   blind: { minWidth: 22, height: 18, borderRadius: 9, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#fff' },
   blindText: { color: '#fff', fontSize: 9, fontWeight: '900' },
-  styleTag: { position: 'absolute', top: 4, right: 4, borderRadius: 6, paddingHorizontal: 4, paddingVertical: 1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.6)' },
+  styleTag: { position: 'absolute', bottom: 8, right: 4, borderRadius: 6, paddingHorizontal: 4, paddingVertical: 1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.6)' },
   styleTagText: { color: '#fff', fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
-  statusPill: { position: 'absolute', top: 4, left: 4, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, maxWidth: '70%' },
+  statusPill: { position: 'absolute', bottom: 8, left: 4, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, maxWidth: '70%' },
   statusText: { color: C.ink, fontSize: 10, fontWeight: '800' },
   bet: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 },
   chip: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.red, borderWidth: 2.5, borderColor: '#fff', marginRight: 4 },
