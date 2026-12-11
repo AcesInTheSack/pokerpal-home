@@ -48,6 +48,8 @@ const config: ExpoConfig = {
   },
   plugins: [
     'expo-router',
+    // Launch screen (splash option A): felt green, Home Game logo, Oregon Critter logo and credit line, all in one image.
+    ['expo-splash-screen', { image: './assets/splash-a.png', imageWidth: 260, resizeMode: 'contain', backgroundColor: '#1E5B3A' }],
     'expo-secure-store',
     'expo-apple-authentication',
     ['@react-native-google-signin/google-signin', { iosUrlScheme: googleScheme }],
