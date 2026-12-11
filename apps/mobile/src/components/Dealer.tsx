@@ -3,7 +3,7 @@
  * Each pose peeks over a drawn table rail at the bottom of the picture, so the picture's bottom edge
  * lines up with the top of the felt.
  */
-import { Image, type ImageStyle } from 'react-native';
+import { Image, View, type ImageStyle } from 'react-native';
 import type { RoomView } from '@pokerpal/engine';
 
 export type DealerPose = 'idle' | 'shuffle' | 'deal' | 'push' | 'cheer' | 'wince' | 'hint' | 'think';
@@ -23,8 +23,21 @@ const POSES: Record<DealerPose | 'badge', number> = {
 /** Pose width : height (viewBox 216 x 228). */
 export const DEALER_RATIO = 216 / 228;
 
+const ALL: DealerPose[] = ['idle', 'shuffle', 'deal', 'push', 'cheer', 'wince', 'hint', 'think'];
+
+/**
+ * Every pose is loaded once and stacked; changing pose only changes which one is visible.
+ * (Swapping an Image's source makes it blank for a frame, which shows as a flash.)
+ */
 export function Dealer({ pose, height, style }: { pose: DealerPose; height: number; style?: ImageStyle }) {
-  return <Image source={POSES[pose]} style={[{ height, width: height * DEALER_RATIO }, style]} resizeMode="contain" accessibilityIgnoresInvertColors accessibilityLabel="The House Dealer" />;
+  const size = { height, width: height * DEALER_RATIO };
+  return (
+    <View style={[size, style]} accessible accessibilityLabel="The House Dealer">
+      {ALL.map((p) => (
+        <Image key={p} source={POSES[p]} fadeDuration={0} style={[size, { position: 'absolute', opacity: p === pose ? 1 : 0 }]} resizeMode="contain" accessibilityIgnoresInvertColors />
+      ))}
+    </View>
+  );
 }
 
 /** The round head, for small spots (hint and "Did you know" cards). */

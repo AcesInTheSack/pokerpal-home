@@ -115,7 +115,10 @@ export function TableView({ room, width: W, height: H, now, blocked, onSeatPress
                     highlight={!!c && winCards.has(c)} dim={!!c && winCards.size > 0 && !winCards.has(c)} />;
                 })}
               </View>
-              {result ? <Winners result={result} nameOf={nameOf} /> : <Text style={st.banner} numberOfLines={2}>{banner ?? ' '}</Text>}
+              {/* Fixed height, so the board doesn't jump when the result appears */}
+              <View style={[st.resultSlot, { height: 56 + sidePots * 18 }]}>
+                {result ? <Winners result={result} nameOf={nameOf} /> : <Text style={st.banner} numberOfLines={2}>{banner ?? ' '}</Text>}
+              </View>
             </LinearGradient>
           </View>
         </LinearGradient>
@@ -369,6 +372,7 @@ const st = StyleSheet.create({
   potPill: { backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 3, borderWidth: 1, borderColor: 'rgba(232,185,49,0.5)' },
   potText: { color: C.gold, fontWeight: '900', fontSize: 14 },
   board: { flexDirection: 'row', justifyContent: 'center' },
+  resultSlot: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'flex-start' },
   winBox: { alignItems: 'center', marginTop: 8, paddingHorizontal: 10, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 12, paddingVertical: 4, maxWidth: '94%' },
   winMain: { color: C.gold, fontWeight: '900', fontSize: 15 },
   winSide: { color: C.gold, fontWeight: '700', fontSize: 12 },

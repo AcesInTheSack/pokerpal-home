@@ -199,7 +199,7 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
       {/* Dock at the bottom: your actions, or the lobby controls */}
       <View style={[st.dock, { height: DOCK_H }]} pointerEvents="box-none">
         {legal && hand && <ActionPanel key={`${hand.handNo}-${hand.street}-${legal.minTo}-${legal.callAmount}`} hand={hand} legal={legal} onAct={(action) => send({ t: 'act', action })} onFold={onFold} />}
-        {canShow && hand && <ShowMuck onShow={() => send({ t: 'show' })} onMuck={() => setMucked(hand.handNo)} />}
+
         {room.status === 'lobby' && (
           <View style={st.lobbyBox}>
             <Text style={st.lobbyText}>
@@ -222,7 +222,8 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
             )}
           </View>
         )}
-        {room.status === 'running' && room.waitingForHost && hand?.phase === 'complete' && (
+        {canShow && hand ? <ShowMuck onShow={() => send({ t: 'show' })} onMuck={() => setMucked(hand.handNo)} /> : null}
+        {room.status === 'running' && room.waitingForHost && hand?.phase === 'complete' && (isHost || !canShow) && (
           <View style={[st.dockRow, { alignItems: 'center' }]}>
             {isHost ? (
               <Button title="Next hand ▶" onPress={() => send({ t: 'deal' })} style={st.flex} />
@@ -231,7 +232,7 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
             )}
           </View>
         )}
-        {room.status === 'running' && room.nextHandAt && hand?.phase === 'complete' && me && (
+        {room.status === 'running' && room.nextHandAt && hand?.phase === 'complete' && me && !canShow && (
           <View style={[st.dockRow, { alignItems: 'center' }]}>
             <Text style={[st.lobbyText, { flex: 1, textAlign: 'left' }]}>
               Next hand in {Math.max(0, Math.ceil((room.nextHandAt - now) / 1000))}s{room.heldBy ? ` · held by ${room.heldBy}` : ''}
@@ -476,7 +477,7 @@ const st = StyleSheet.create({
   iconBtn: { width: 38, height: 34, borderRadius: 10, backgroundColor: C.panel, alignItems: 'center', justifyContent: 'center' },
   off: { backgroundColor: '#5a1d19' },
   icon: { fontSize: 17, color: C.ink },
-  dock: { paddingHorizontal: 10, paddingBottom: 6, justifyContent: 'flex-end', gap: 6 },
+  dock: { paddingHorizontal: 10, paddingBottom: 6, justifyContent: 'flex-end', gap: 6, overflow: 'hidden' },
   dockRow: { flexDirection: 'row', gap: 8 },
   flex: { flex: 1 },
   lobbyBox: { backgroundColor: 'rgba(5,25,16,0.88)', borderRadius: 16, padding: 10, borderWidth: 1, borderColor: C.line, gap: 6 },
