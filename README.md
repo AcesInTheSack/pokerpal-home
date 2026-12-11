@@ -160,6 +160,10 @@ stays out of the repo, and the build is uploaded to Play Console by hand, like T
 - **Build 10: table reactions.** After a hand every player gets quick phrases (Nice hand, Wow, Good fold, Ship it) plus an
   optional short custom message (about 30 characters). The bubble pops from that player's seat, floats up and fades for everyone.
   Server rate-limits (about one every 3 seconds) and a Mute reactions switch hides them. Bots stay quiet.
+- **Music from BigDaddy (drop-in).** Win sound replaced in build 9 with a warmer electric-piano tune. Files to drop into
+  apps/mobile/assets/sounds when ready: welcome.m4a (2-4 s sting when you open the app or join a table), lobby.m4a
+  (30-90 s seamless loop for home and lobby only, never during a hand, with a Music switch), and optionally a new cheer.wav.
+  Format: 44.1 kHz, WAV or AAC .m4a, mastered quiet-ish (peaks about -3 dB). Original music only.
 - **Later: Apple Music controls in the app (MusicKit).** Build 9 only lets your music keep playing (ducked under game sounds).
 - **1.1:** Five-Card Stud, Seven-Card Stud and HORSE.
 - **Next build (build 7 playtest notes):**
