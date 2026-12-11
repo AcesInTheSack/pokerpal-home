@@ -105,16 +105,27 @@ export function advise(hand: HandView, playerId: string, log?: { t: string; stre
   return { action, label: LABEL[action], reason: `${chance} ${odds} ${seat} ${why}`, equity: eq, needed };
 }
 
+/** "about 1 in 4 times" for small chances, "about 6 times in 10" for bigger ones. */
+export function chanceText(x: number): string {
+  if (x <= 0.02) return 'almost never';
+  if (x >= 0.97) return 'almost every time';
+  if (x < 0.4) return `about 1 in ${Math.max(3, Math.round(1 / x))} times`;
+  return `about ${Math.round(x * 10)} times in 10`;
+}
+
 /**
  * "Did you know" after you fold: odds for the hand you threw away, against random hands only,
  * judged on what you knew when you folded (your cards, the board then, the players still in, the price).
+ * Written for a casual player: "1 in 4" rather than percentages, and a clear verdict.
  */
 export function foldFact(hole: Card[], board: Card[], opponents: number, call: number, pot: number, iterations = 3000): string {
   const eq = equity(hole.slice(0, 2), board, opponents, iterations);
   const needed = call > 0 ? call / (pot + call) : 0;
-  const what = `${handLabel(hole)} wins about ${pctText(eq)} against ${opponents} random hand${opponents === 1 ? '' : 's'}${board.length ? ' on that board' : ''}.`;
-  if (call === 0) return `${what} You could have checked for free, so it's usually worth staying in.`;
-  if (eq < needed * 0.8) return `${what} You needed ${pctText(needed)} to call. Good fold.`;
-  if (eq < needed) return `${what} You needed ${pctText(needed)} to call. A close fold, and a fine one.`;
-  return `${what} You needed only ${pctText(needed)} to call, so calling was worth it on the numbers.`;
+  const players = `${opponents} other player${opponents === 1 ? '' : 's'}`;
+  const what = `Your ${handLabel(hole)} would win ${chanceText(eq)} against ${players}${board.length ? ' with that board' : ''}.`;
+  if (call === 0) return `${what} Checking was free, so staying in would have cost nothing. Next time, check instead of folding.`;
+  const price = `To make calling worth it, you needed to win ${chanceText(needed)}.`;
+  if (eq < needed * 0.8) return `${what} ${price} Folding was the right move.`;
+  if (eq < needed) return `${what} ${price} That's close, so folding was fine.`;
+  return `${what} ${price} Calling would have paid off over time, so this was a fold to think about.`;
 }

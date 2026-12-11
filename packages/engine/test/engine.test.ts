@@ -318,5 +318,5 @@ test('practice hint and fold facts', async () => {
   assert.equal(advise(aces.view('p3'), 'p3', aces.log, 400)!.action, 'raise');
   const bad = mk('NLHE', [1000, 1000, 1000, 1000], [['As', 'Ad'], ['Kc', 'Qd'], ['9h', '8h'], ['7s', '2d']], ['2s', '7h', '9c', 'Jd', '3h'], 0);
   assert.equal(advise(bad.view('p3'), 'p3', bad.log, 400)!.action, 'fold');
-  assert.match(foldFact(['7s', '2d'], [], 4, 10, 15, 2000), /7-2 offsuit wins about 1\d% against 4 random hands\..*Good fold/);
+  assert.match(foldFact(['7s', '2d'], [], 4, 10, 15, 2000), /^Your 7-2 offsuit would win about 1 in \d+ times against 4 other players\. To make calling worth it, you needed to win about 4 times in 10\. Folding was the right move\.$/);
 });
