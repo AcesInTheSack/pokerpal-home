@@ -1,4 +1,5 @@
-import { registerGlobals } from '@livekit/react-native';
+import { registerGlobals, setupIOSAudioManagement } from '@livekit/react-native';
+import { setAudioModeAsync } from 'expo-audio';
 import { useEffect, useRef } from 'react';
 import { Platform, Settings } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
@@ -10,6 +11,19 @@ import { C } from '../src/theme';
 import { DEMO } from '../src/config';
 
 registerGlobals();
+// Let Apple Music (or any app) keep playing in your headset: the video call and game sounds mix in
+// and turn the music down a little while people talk, instead of stopping it.
+if (Platform.OS === 'ios') {
+  const mix = ['mixWithOthers', 'duckOthers', 'allowBluetooth', 'allowBluetoothA2DP', 'defaultToSpeaker'] as const;
+  try {
+    setupIOSAudioManagement(true, {
+      recording: { audioCategory: 'playAndRecord', audioCategoryOptions: [...mix], audioMode: 'videoChat' },
+      recordingWithoutVoiceProcessing: { audioCategory: 'playAndRecord', audioCategoryOptions: [...mix], audioMode: 'default' },
+      playout: { audioCategory: 'playback', audioCategoryOptions: ['mixWithOthers', 'duckOthers'], audioMode: 'default' },
+    });
+  } catch { /* fall back to the default audio session */ }
+}
+setAudioModeAsync({ interruptionMode: 'duckOthers', playsInSilentMode: false }).catch(() => {});
 
 function Gate() {
   const { ready, user } = useAuth();

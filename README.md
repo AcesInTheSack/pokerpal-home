@@ -151,7 +151,17 @@ stays out of the repo, and the build is uploaded to Play Console by hand, like T
   "Remove ads" in-app purchase. Needs Apple's tracking prompt (App Tracking Transparency) and updated privacy labels, and an
   ad network that accepts simulated-gambling apps, with real-money gambling ads blocked.
 
-- **Next build:** Five-Card Stud, Seven-Card Stud and HORSE.
+- **Build 10: landscape mode.** Felt in the middle, opponents' video seats in left and right columns, your cards and
+  action buttons in a right-side panel. Sheets resized for the wide shape. Tested on phone and iPad.
+- **Build 10: stats split by kind of game.** Stats are tracked apart for Friends games (any other person at the table)
+  and Practice games (you plus bots only), worked out automatically, no prompt when joining. My stats (home and table) gets
+  Friends / Practice tabs, and leaderboards count Friends games only, so practice never skews them. Play money only; no
+  settle-up or money features.
+- **Build 10: table reactions.** After a hand every player gets quick phrases (Nice hand, Wow, Good fold, Ship it) plus an
+  optional short custom message (about 30 characters). The bubble pops from that player's seat, floats up and fades for everyone.
+  Server rate-limits (about one every 3 seconds) and a Mute reactions switch hides them. Bots stay quiet.
+- **Later: Apple Music controls in the app (MusicKit).** Build 9 only lets your music keep playing (ducked under game sounds).
+- **1.1:** Five-Card Stud, Seven-Card Stud and HORSE.
 - **Next build (build 7 playtest notes):**
   1. Limit games: no All-in button.
   2. Limit buttons read Fold, Call (or Check when there's no bet) and Raise.

@@ -71,13 +71,14 @@ export function ActionPanel({ hand, legal, onAct, onFold }: { hand: HandView; le
         </>
       )}
       <View style={st.buttons}>
-      {!legal.canCheck && <Btn label="Fold" color="#5b6b62" scale={scale} glow={glow} onPress={() => { onFold?.(); act({ type: 'fold' }); }} />}
+      {/* No bet to face: Fold / Check / Bet. Facing a bet (the big blind counts): Fold / Call / Raise. */}
+      <Btn label="Fold" color="#5b6b62" scale={scale} glow={glow} onPress={() => { onFold?.(); act({ type: 'fold' }); }} />
       {legal.canCheck
         ? <Btn label="Check" color="#2f7d55" scale={scale} glow={glow} onPress={() => act({ type: 'check' })} />
-        : <Btn label={shortCall ? (limit ? `Call ${chips(legal.callAmount)} (all in)` : `All in ${chips(legal.callAmount)}`) : `Call ${chips(legal.callAmount)}`} color="#2f7d55" scale={scale} glow={glow} onPress={() => act({ type: 'call' })} />}
+        : <Btn label={`Call ${chips(legal.callAmount)}${shortCall ? ' (all in)' : ''}`} color="#2f7d55" scale={scale} glow={glow} onPress={() => act({ type: 'call' })} />}
       {aggressive && (
         <Btn
-          label={allIn ? `All in ${chips(legal.maxTo)}` : limit ? `${legal.canBet ? 'Bet' : 'Raise'} ${chips(legal.minTo)}` : `${legal.canBet ? 'Bet' : 'Raise to'} ${chips(to)}`}
+          label={`${legal.canBet ? 'Bet' : 'Raise to'} ${chips(limit ? legal.minTo : allIn ? legal.maxTo : to)}${allIn ? ' (all in)' : ''}`}
           color={C.red} scale={scale} glow={glow}
           onPress={() => act(allIn ? { type: 'allin' } : { type: legal.canBet ? 'bet' : 'raise', to: limit ? legal.minTo : to })}
         />

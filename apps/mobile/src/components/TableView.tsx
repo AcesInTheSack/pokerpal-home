@@ -5,7 +5,8 @@
  *   - the felt in the middle with the House Dealer, the pot, the board (Flop, Turn, River) and the winner,
  *   - your own seat at the bottom: your camera, your big cards, your chips.
  */
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { RoomView, SeatView } from '@pokerpal/engine';
 import { Card, FlipCard } from './Card';
@@ -176,6 +177,28 @@ function statusOf(occ: SeatView, hp: { folded: boolean; allIn: boolean } | undef
   return null;
 }
 
+/** A gold glow that throbs around the tile of the player whose turn it is (steady with Reduce Motion). */
+function TurnGlow({ radius }: { radius: number }) {
+  const t = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let loop: Animated.CompositeAnimation | null = null;
+    AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (reduce) { t.setValue(0.6); return; }
+      loop = Animated.loop(Animated.sequence([
+        Animated.timing(t, { toValue: 1, duration: 550, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(t, { toValue: 0, duration: 550, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]));
+      loop.start();
+    }).catch(() => t.setValue(0.6));
+    return () => loop?.stop();
+  }, [t]);
+  const opacity = t.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] });
+  const scale = t.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] });
+  return (
+    <Animated.View pointerEvents="none" style={[st.turnGlow, { borderRadius: radius + 4, opacity, transform: [{ scale }] }]} />
+  );
+}
+
 function TimerBar({ room, now, userId }: { room: RoomView; now: number; userId: string }) {
   const toAct = room.hand?.toAct === userId && room.actionDeadline;
   if (!toAct) return null;
@@ -245,6 +268,8 @@ function Seat({ seat, w, h, side, align, occ, room, now, blocked, winners, winCa
   return (
     <View style={{ width: w }}>
       {side === 'bottom' && rim}
+      <View>
+      {toAct && <TurnGlow radius={12} />}
       <Pressable
         onPress={() => onSeatPress(seat, occ)}
         accessibilityLabel={`${occ.name}, ${chips(occ.stack)} chips${status ? `, ${status}` : ''}`}
@@ -272,6 +297,7 @@ function Seat({ seat, w, h, side, align, occ, room, now, blocked, winners, winCa
         </View>
         <TimerBar room={room} now={now} userId={occ.userId} />
       </Pressable>
+      </View>
       {side === 'top' && rim}
     </View>
   );
@@ -290,7 +316,9 @@ function HeroSeat({ room, now, winners, winCards, me, w, h, top, onSeatPress, on
   const handName = hand?.result?.handNames[me.userId];
   const toAct = hand?.toAct === me.userId;
   return (
-    <View style={[st.hero, { height: h, marginTop: top, borderColor: toAct || winners.has(me.userId) ? C.gold : 'rgba(255,255,255,0.14)', borderWidth: toAct ? 2.5 : 1 }]}>
+    <View style={{ marginTop: top }}>
+    {toAct && <View style={{ position: 'absolute', left: GAP, right: GAP, top: 0, bottom: 0 }}><TurnGlow radius={16} /></View>}
+    <View style={[st.hero, { height: h, borderColor: toAct || winners.has(me.userId) ? C.gold : 'rgba(255,255,255,0.14)', borderWidth: toAct ? 2.5 : 1 }]}>
       {VIDEO && (
         <Pressable onPress={video.toggleCam} style={[st.selfCam, { width: camW, height: camW / 0.75 }]} accessibilityLabel={video.camOn ? 'Turn camera off' : 'Turn camera on'}>
           <SeatVideo userId={me.userId} name={me.name} isMe style={st.fill} />
@@ -322,6 +350,7 @@ function HeroSeat({ room, now, winners, winCards, me, w, h, top, onSeatPress, on
       </Pressable>
       <TimerBar room={room} now={now} userId={me.userId} />
     </View>
+    </View>
   );
 }
 
@@ -349,6 +378,7 @@ const st = StyleSheet.create({
   stackRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
   minis: { flexDirection: 'row' },
   timer: { position: 'absolute', left: 0, bottom: 0, height: 4 },
+  turnGlow: { position: 'absolute', left: -4, right: -4, top: -4, bottom: -4, borderWidth: 3, borderColor: C.gold, backgroundColor: 'rgba(232,185,49,0.12)', shadowColor: C.gold, shadowOpacity: 1, shadowRadius: 10, shadowOffset: { width: 0, height: 0 } },
   empty: { borderRadius: 12, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.3)', borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.2)' },
   emptyText: { color: C.ink, fontWeight: '700', fontSize: 13 },
   dButton: { backgroundColor: '#fffdf5', alignItems: 'center', justifyContent: 'center', borderWidth: 2.5, borderColor: C.gold, shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 3, shadowOffset: { width: 0, height: 2 } },
