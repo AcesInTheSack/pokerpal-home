@@ -820,6 +820,15 @@ export class Room {
     this.broadcast();
   }
 
+  /** A player changed their nickname: show it at once. */
+  rename(userId: string, name: string) {
+    if (!this.names.has(userId) && !this.seatOf(userId)) return;
+    this.names.set(userId, name);
+    const s = this.seatOf(userId);
+    if (s) { s.name = name; this.persist(); }
+    this.broadcast();
+  }
+
   /** Practice mode: on in settings, exactly one person seated, and at least one bot. */
   practiceActive() {
     if (this.settings.practice === false) return false;

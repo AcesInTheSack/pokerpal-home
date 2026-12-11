@@ -16,12 +16,12 @@ export default function Settings() {
   useEffect(() => { api('/blocks').then(setBlocked).catch(() => {}); }, []);
   return (
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
-      <Field label="Name at the table" value={name} onChangeText={(v) => { setName(v); setSaved(false); }} maxLength={24} />
-      <Button small title={saved ? 'Saved' : 'Save name'} kind="secondary" disabled={!name.trim() || name === user?.name}
+      <Field label="Nickname (what everyone sees at the table, on leaderboards and in stats)" value={name} onChangeText={(v) => { setName(v); setSaved(false); }} maxLength={24} />
+      <Button small title={saved ? 'Saved' : 'Save nickname'} kind="secondary" disabled={!name.trim() || name === user?.name}
         onPress={async () => { try { await rename(name.trim()); setSaved(true); } catch (e: any) { setError(e.message); } }} />
       <ErrorText>{error}</ErrorText>
       <H2>At the table</H2>
-      {([['cheer', 'Cheer when I win a hand'], ['buzz', 'Buzz on my turn'], ['summary', 'Hand summary after each hand'], ['didYouKnow', '"Did you know" after I fold']] as [keyof Prefs, string][]).map(([k, label]) => (
+      {([['cheer', 'Cheer when I win a hand'], ['cardSounds', 'Card sounds (flop, turn, river)'], ['buzz', 'Buzz on my turn and on the flop'], ['summary', 'Hand summary after each hand'], ['didYouKnow', '"Did you know" after I fold']] as [keyof Prefs, string][]).map(([k, label]) => (
         <View key={k} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6 }}>
           <Text style={{ color: C.ink, fontSize: 16, flex: 1 }}>{label}</Text>
           <Switch value={prefs[k]} onValueChange={(v) => setPref(k, v)} trackColor={{ true: C.felt }} />

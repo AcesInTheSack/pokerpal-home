@@ -6,7 +6,7 @@ import type { ClientMessage } from '@pokerpal/engine';
 import { config } from './config';
 import * as db from './db';
 import { issueSession, signInDev, signInWithApple, signInWithGoogle, verifySession } from './auth';
-import { deleteGame, createRoom, getRoom, makeCode, sweep } from './rooms';
+import { deleteGame, renameEverywhere, createRoom, getRoom, makeCode, sweep } from './rooms';
 import type { Conn } from './room';
 
 type Handler = (ctx: { req: http.IncomingMessage; body: any; user: db.User | null; params: Record<string, string>; query: URLSearchParams }) => Promise<unknown> | unknown;
@@ -45,6 +45,7 @@ route('PATCH', '/me', ({ user, body }) => {
   const name = String(body?.name ?? '').trim().slice(0, 24);
   if (name.length < 1) fail(400, 'Name cannot be empty');
   db.renameUser(user!.id, name);
+  renameEverywhere(user!.id, name);
   return { user: db.getUser(user!.id) };
 });
 route('DELETE', '/me', ({ user }) => { db.deleteUser(user!.id); return { ok: true }; });

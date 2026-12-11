@@ -8,6 +8,8 @@ import * as SecureStore from 'expo-secure-store';
 export interface Prefs {
   /** Cheer when a hand is won. */
   cheer: boolean;
+  /** Card sounds: a snap when the flop comes out, a beep on the turn and on the river. */
+  cardSounds: boolean;
   /** One light buzz when it becomes your turn. */
   buzz: boolean;
   /** Open a summary of each hand when it ends: cards, odds street by street, who won. */
@@ -16,7 +18,7 @@ export interface Prefs {
   didYouKnow: boolean;
 }
 
-const DEFAULTS: Prefs = { cheer: true, buzz: true, summary: false, didYouKnow: true };
+const DEFAULTS: Prefs = { cheer: true, cardSounds: true, buzz: true, summary: false, didYouKnow: true };
 const KEY = 'pokerpal.prefs';
 let current: Prefs = { ...DEFAULTS };
 let loaded = false;

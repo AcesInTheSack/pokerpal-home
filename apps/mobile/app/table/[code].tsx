@@ -13,7 +13,7 @@ import { ActionPanel } from '../../src/components/ActionPanel';
 import { Button, Loading } from '../../src/components/ui';
 import { BlindSchedule } from '../../src/components/BlindSchedule';
 import { LastHandSheet } from '../../src/components/LastHand';
-import { DidYouKnow, HintCard, MyStatsSheet, ShowMuck, useCheer, type FoldSnapshot } from '../../src/components/TableExtras';
+import { DidYouKnow, HintCard, MyStatsSheet, ShowMuck, useBoardSounds, useCheer, type FoldSnapshot } from '../../src/components/TableExtras';
 import { setPref, usePrefs } from '../../src/prefs';
 import { api } from '../../src/api';
 import { LINK_HOST } from '../../src/config';
@@ -74,6 +74,7 @@ export function Table({ room, receivedAt, send, error, reconnecting, blocked, se
   const result = hand?.phase === 'complete' ? hand.result : null;
   const iWon = !!result?.pots.some((p) => !p.returned && p.winners.includes(room.you.userId));
   useCheer(prefs.cheer, iWon, `${room.id}:${hand?.handNo}`);
+  useBoardSounds(hand?.handNo, hand?.board.length ?? 0, prefs.cardSounds, prefs.buzz);
   const canShow = !!result?.muckable.includes(room.you.userId) && mucked !== hand?.handNo;
   // After-hand summary (each player's own choice): open the hand review a moment after the result shows.
   const summarized = useRef<number | null>(null);
@@ -322,6 +323,7 @@ function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds, onA
   onAddBot?(): void; onStats(): void;
 }) {
   const prefs = usePrefs();
+  const router = useRouter();
   const isHost = room.you.isHost;
   const me = room.seats.find((s) => s.userId === room.you.userId);
   const s = room.settings;
@@ -341,6 +343,7 @@ function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds, onA
             </Text>
             {item('Invite friends', invite)}
             {item('My stats', onStats)}
+            {item('Change my nickname', () => router.push('/settings'))}
             {onAddBot && item('Add a bot', onAddBot)}
             {item(s.mode === 'tournament' ? `Blind schedule (every ${s.levelMinutes} min)` : 'Blinds', onBlinds)}
             {me && !me.sittingOut && room.status !== 'finished' && item('Sit out', () => send({ t: 'sitOut' }))}
@@ -354,7 +357,8 @@ function GameMenu({ visible, room, onClose, send, invite, onLeave, onBlinds, onA
             {isHost && (room.status === 'paused' || room.status === 'lobby') && item('End game', () => confirmEnd(() => send({ t: 'end' })), true)}
             <Text style={st.menuHead}>On this phone</Text>
             {item(`Cheer when I win: ${prefs.cheer ? 'On' : 'Off'}`, () => setPref('cheer', !prefs.cheer))}
-            {item(`Buzz on my turn: ${prefs.buzz ? 'On' : 'Off'}`, () => setPref('buzz', !prefs.buzz))}
+            {item(`Card sounds (flop, turn, river): ${prefs.cardSounds ? 'On' : 'Off'}`, () => setPref('cardSounds', !prefs.cardSounds))}
+            {item(`Buzz on my turn and on the flop: ${prefs.buzz ? 'On' : 'Off'}`, () => setPref('buzz', !prefs.buzz))}
             {item(`Hand summary after each hand: ${prefs.summary ? 'On' : 'Off'}`, () => setPref('summary', !prefs.summary))}
             {item(`"Did you know" after I fold: ${prefs.didYouKnow ? 'On' : 'Off'}`, () => setPref('didYouKnow', !prefs.didYouKnow))}
             {isHost && item(`Practice mode (you alone with bots): ${s.practice !== false ? 'On' : 'Off'}`, () => send({ t: 'settings', settings: { practice: s.practice === false } }))}

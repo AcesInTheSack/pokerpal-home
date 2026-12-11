@@ -29,7 +29,9 @@ export default function Home() {
       <ScrollView contentContainerStyle={st.wrap} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.ink} />}>
         <View style={st.head}>
           <View>
-            <Text style={st.hello}>Hi {user?.name || 'there'}</Text>
+            <Pressable onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="Change your nickname">
+              <Text style={st.hello}>Hi {user?.name || 'there'} <Text style={{ color: C.gold, fontSize: 13 }}>✎ nickname</Text></Text>
+            </Pressable>
           </View>
           <Pressable onPress={() => router.push('/settings')} style={st.avatar} accessibilityLabel="Account">
             <Text style={st.avatarText}>{(user?.name || '?')[0]?.toUpperCase()}</Text>

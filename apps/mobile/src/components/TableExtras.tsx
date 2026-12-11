@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import * as Haptics from 'expo-haptics';
 import { foldFact, type Card as CardT, type Hint, type PlayerStatsSummary } from '@pokerpal/engine';
 import { DealerBadge } from './Dealer';
 import { Button } from './ui';
@@ -68,6 +69,36 @@ export function useCheer(enabled: boolean, won: boolean, key: string) {
       player.current.play();
     } catch { /* no sound is fine */ }
   }, [enabled, won, key]);
+}
+
+const BOARD_SOUNDS = {
+  flop: require('../../assets/sounds/flop.wav'),
+  turn: require('../../assets/sounds/turn.wav'),
+  river: require('../../assets/sounds/river.wav'),
+};
+
+/**
+ * Card sounds as the board comes out: a snap for the flop (with a light tap, if the buzz is on),
+ * a beep on the turn and on the river. When several streets come at once (all in), the last one plays.
+ */
+export function useBoardSounds(handNo: number | undefined, boardLen: number, sounds: boolean, buzz: boolean) {
+  const players = useRef<Partial<Record<keyof typeof BOARD_SOUNDS, AudioPlayer>>>({});
+  const last = useRef<{ hand?: number; len: number }>({ hand: handNo, len: boardLen });
+  useEffect(() => () => { for (const p of Object.values(players.current)) p?.remove(); }, []);
+  useEffect(() => {
+    const prev = last.current;
+    last.current = { hand: handNo, len: boardLen };
+    if (prev.hand !== handNo || boardLen <= prev.len) return;
+    const street = boardLen >= 5 ? 'river' : boardLen === 4 ? 'turn' : boardLen === 3 ? 'flop' : null;
+    if (!street) return;
+    if (street === 'flop' && buzz) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (!sounds) return;
+    try {
+      const p = players.current[street] ?? (players.current[street] = createAudioPlayer(BOARD_SOUNDS[street]));
+      p.seekTo(0);
+      p.play();
+    } catch { /* no sound is fine */ }
+  }, [handNo, boardLen, sounds, buzz]);
 }
 
 const ROWS: [keyof PlayerStatsSummary, string, string][] = [

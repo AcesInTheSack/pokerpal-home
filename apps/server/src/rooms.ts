@@ -54,6 +54,11 @@ export function getRoom(code: string): Room | null {
   return room;
 }
 
+/** New nickname: update every open table the player is at. */
+export function renameEverywhere(userId: string, name: string) {
+  for (const room of rooms.values()) room.rename(userId, name);
+}
+
 /** Host: delete the game (Points results stay, tournament results go). Anyone else: take it off their list. */
 export function deleteGame(code: string, userId: string) {
   const c = code.toUpperCase();
