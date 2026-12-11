@@ -44,6 +44,8 @@ export function ActionPanel({ hand, legal, onAct, onFold }: { hand: HandView; le
   // Pot-sized raise: call, then raise the size of the pot after calling.
   const sized = (f: number) => clamp(currentBet + potAfterCall * f);
   const step = hand.bigBlind;
+  const clampRef = useRef(clamp); clampRef.current = clamp;
+  const nudge = (d: number) => setTo((v) => clampRef.current(v + d));
   const act = (a: Action) => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); onAct(a); };
   const limit = legal.isLimit;
   const allIn = !limit && to >= legal.maxTo;
@@ -63,10 +65,13 @@ export function ActionPanel({ hand, legal, onAct, onFold }: { hand: HandView; le
               </Pressable>
             ))}
           </View>
+          {/* Big steps by the big blind on the outside, single chips on the inside. Hold a button to repeat, faster the longer you hold. */}
           <View style={st.row}>
-            <Pressable onPress={() => setTo(clamp(to - step))} style={st.adj}><Text style={st.adjText}>−</Text></Pressable>
+            <Hold label={`−${chips(step)}`} onStep={() => nudge(-step)} />
+            <Hold label="−1" onStep={() => nudge(-1)} />
             <Text style={st.amount}>{chips(to)}</Text>
-            <Pressable onPress={() => setTo(clamp(to + step))} style={st.adj}><Text style={st.adjText}>+</Text></Pressable>
+            <Hold label="+1" onStep={() => nudge(1)} />
+            <Hold label={`+${chips(step)}`} onStep={() => nudge(step)} />
           </View>
         </>
       )}
@@ -88,6 +93,27 @@ export function ActionPanel({ hand, legal, onAct, onFold }: { hand: HandView; le
   );
 }
 
+/** Steps once on touch, then repeats while held: slow at first, then faster. */
+function Hold({ label, onStep }: { label: string; onStep(): void }) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stepRef = useRef(onStep); stepRef.current = onStep;
+  const stop = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  const start = () => {
+    stop();
+    stepRef.current();
+    Haptics.selectionAsync().catch(() => {});
+    let n = 0;
+    const tick = () => { stepRef.current(); n++; timer.current = setTimeout(tick, n < 8 ? 110 : n < 30 ? 55 : 25); };
+    timer.current = setTimeout(tick, 380);
+  };
+  useEffect(() => stop, []);
+  return (
+    <Pressable onPressIn={start} onPressOut={stop} style={({ pressed }) => [st.adj, pressed && { opacity: 0.6 }]} accessibilityRole="adjustable" accessibilityLabel={label}>
+      <Text style={st.adjText} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+    </Pressable>
+  );
+}
+
 const Btn = ({ label, color, onPress, scale, glow }: { label: string; color: string; onPress(): void; scale: Animated.AnimatedInterpolation<number>; glow: Animated.AnimatedInterpolation<number> }) => (
   <Animated.View style={{ flex: 1, transform: [{ scale }] }}>
     <Pressable onPress={onPress} style={({ pressed }) => [st.btn, { backgroundColor: color }, pressed && { opacity: 0.7 }]}>
@@ -104,8 +130,8 @@ const st = StyleSheet.create({
   preset: { flex: 1, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: C.line, alignItems: 'center' },
   presetOn: { backgroundColor: C.gold, borderColor: C.gold },
   presetText: { color: C.ink, fontWeight: '700', fontSize: 12 },
-  adj: { width: 52, height: 34, borderRadius: 8, backgroundColor: C.panel, alignItems: 'center', justifyContent: 'center' },
-  adjText: { color: C.ink, fontSize: 20, fontWeight: '800' },
+  adj: { width: 50, height: 36, paddingHorizontal: 4, borderRadius: 8, backgroundColor: C.panel, alignItems: 'center', justifyContent: 'center' },
+  adjText: { color: C.ink, fontSize: 15, fontWeight: '800' },
   amount: { color: C.ink, fontWeight: '800', fontSize: 17, flex: 1, textAlign: 'center' },
   glow: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderRadius: 12, borderWidth: 2.5, borderColor: C.gold, backgroundColor: 'rgba(232,185,49,0.18)' },
   btn: { paddingVertical: 13, paddingHorizontal: 8, borderRadius: 12, alignItems: 'center', marginTop: 6 },
